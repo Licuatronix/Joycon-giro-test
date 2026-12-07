@@ -1,0 +1,28 @@
+name: apk
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compilar
+        run: |
+          set -e
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          JAR=$(ls "$ANDROID_HOME"/platforms/*/android.jar | sort -V | tail -1)
+          mkdir -p out/clases
+          javac -encoding UTF-8 --release 8 -cp "$JAR" -d out/clases MainActivity.java
+          "$BT/d8" --lib "$JAR" --min-api 31 --output out $(find out/clases -name '*.class')
+          "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -o out/base.apk
+          (cd out && zip -q base.apk classes.dex)
+          "$BT/zipalign" -f 4 out/base.apk out/alineado.apk
+          keytool -genkeypair -keystore out/k.jks -storepass android -keypass android -alias k -keyalg RSA -validity 10000 -dname CN=prueba
+          "$BT/apksigner" sign --ks out/k.jks --ks-pass pass:android --out prueba-giro.apk out/alineado.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prueba-giro
+          path: prueba-giro.apk
