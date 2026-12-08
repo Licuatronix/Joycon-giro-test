@@ -32,10 +32,18 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
+import org.opencv.android.OpenCVLoader;
+import org.opencv.android.Utils;
+import org.opencv.core.Mat;
+import org.opencv.imgproc.Imgproc;
+import org.opencv.objdetect.ArucoDetector;
+import org.opencv.objdetect.Objdetect;
 
 // La imagen va a su ritmo; las manos se detectan en segundo plano y se suavizan
 public class MainActivity extends ComponentActivity {
     private HandLandmarker detector;
+    private ArucoDetector aruco;
+    private volatile boolean porMarcadores;
     private PreviewView previa;
     private Capa capa;
     private long desde;
@@ -59,6 +67,8 @@ public class MainActivity extends ComponentActivity {
         capa.previa = previa;
         raiz.addView(capa);
         setContentView(raiz);
+        if (OpenCVLoader.initLocal())
+            aruco = new ArucoDetector(Objdetect.getPredefinedDictionary(Objdetect.DICT_4X4_50));
         detector = HandLandmarker.createFromOptions(this, HandLandmarker.HandLandmarkerOptions.builder()
                 .setBaseOptions(BaseOptions.builder()
                         .setModelAssetPath("hand_landmarker.task")
@@ -109,32 +119,70 @@ public class MainActivity extends ComponentActivity {
         Bitmap foto = Bitmap.createBitmap(crudo, 0, 0, img.getWidth(), img.getHeight(), giro, true);
         img.close();
 
+        capa.ancho = foto.getWidth();
+        capa.alto = foto.getHeight();
+        if (porMarcadores) buscarMarcadores(foto, t0);
+        else buscarManos(foto, t0);
+
+        long ahora = SystemClock.uptimeMillis();
+        detecciones++;
+        if (ahora - desde >= 1000) {
+            capa.estado = Math.round(detecciones * 1000f / (ahora - desde)) + " detecciones/s, " + (porMarcadores ? "marcadores, " : "manos, ")
+                    + (ahora - t0) + " ms";
+            detecciones = 0;
+            desde = ahora;
+        }
+    }
+
+    private void buscarManos(Bitmap foto, long t0) {
         HandLandmarkerResult r = detector.detectForVideo(new BitmapImageBuilder(foto).build(), t0);
         int w = foto.getWidth(), h = foto.getHeight();
-        capa.ancho = w;
-        capa.alto = h;
-
         List<Muestra> nuevas = new ArrayList<>();
         for (List<NormalizedLandmark> m : r.landmarks()) {
             Muestra n = new Muestra();
             n.x = m.get(0).x();
             n.y = m.get(0).y();
             n.cm = (float) (0.75 * w / Math.max(dist(m, 0, 9, w, h) / 9.0, dist(m, 5, 17, w, h) / 6.5));
-            // Inclinación: de la muñeca a la base del dedo medio (0 = hacia arriba)
             n.ang = (float) Math.toDegrees(Math.atan2((m.get(9).x() - n.x) * w, (n.y - m.get(9).y()) * h));
             n.t = t0;
             nuevas.add(n);
         }
         asignar(nuevas, t0);
+    }
 
-        long ahora = SystemClock.uptimeMillis();
-        detecciones++;
-        if (ahora - desde >= 1000) {
-            capa.estado = Math.round(detecciones * 1000f / (ahora - desde)) + " detecciones/s, "
-                    + (ahora - t0) + " ms";
-            detecciones = 0;
-            desde = ahora;
+    // Marcadores: id 0 = izquierda, id 1 = derecha. Ignora las manos de otras personas
+    private void buscarMarcadores(Bitmap foto, long t) {
+        Mat color = new Mat(), gris = new Mat(), ids = new Mat();
+        Utils.bitmapToMat(foto, color);
+        Imgproc.cvtColor(color, gris, Imgproc.COLOR_RGBA2GRAY);
+        List<Mat> esquinas = new ArrayList<>();
+        aruco.detectMarkers(gris, esquinas, ids);
+        for (int i = 0; i < esquinas.size(); i++) {
+            int id = (int) ids.get(i, 0)[0];
+            double[][] p = new double[4][];
+            double cx = 0, cy = 0, lado = 0;
+            for (int k = 0; k < 4; k++) {
+                p[k] = esquinas.get(i).get(0, k);
+                cx += p[k][0] / 4;
+                cy += p[k][1] / 4;
+            }
+            esquinas.get(i).release();
+            if (id < 0 || id > 1) continue;
+            for (int k = 0; k < 4; k++)
+                lado += Math.hypot(p[(k + 1) % 4][0] - p[k][0], p[(k + 1) % 4][1] - p[k][1]) / 4;
+            double ang = Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]);
+            double bajar = lado / 5 * 4.5; // del dorso a la muñeca: 4,5 cm
+            Muestra n = new Muestra();
+            n.x = (float) ((cx - Math.sin(ang) * bajar) / foto.getWidth());
+            n.y = (float) ((cy + Math.cos(ang) * bajar) / foto.getHeight());
+            n.cm = (float) (0.75 * foto.getWidth() * 5 / lado);
+            n.ang = (float) Math.toDegrees(ang);
+            n.t = t;
+            capa.muestras[id] = n;
         }
+        color.release();
+        gris.release();
+        ids.release();
     }
 
     // Cada mano sigue siendo la misma mientras se mueva cerca de donde estaba
@@ -190,7 +238,12 @@ public class MainActivity extends ComponentActivity {
         // X en el derecho, flecha arriba en el izquierdo
         boolean esMenu = l == 1 ? (k == KeyEvent.KEYCODE_BUTTON_X || sc == 307)
                 : (k == KeyEvent.KEYCODE_DPAD_UP || sc == 544);
-        if (esMenu) {
+        boolean gatillo = k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1 || sc == 310 || sc == 311;
+        boolean zeta = k == KeyEvent.KEYCODE_BUTTON_L2 || k == KeyEvent.KEYCODE_BUTTON_R2 || sc == 312 || sc == 313;
+        if ((gatillo || zeta) && abajo && presionado[l]) {
+            capa.pose[l] = zeta ? 6 : 5;
+            elegido[l] = true;
+        } else if (esMenu) {
             if (abajo) alternarMenu(l);
         } else if (k == KeyEvent.KEYCODE_BUTTON_THUMBL || k == KeyEvent.KEYCODE_BUTTON_THUMBR) {
             if (capa.menu == l) {
@@ -245,11 +298,16 @@ public class MainActivity extends ComponentActivity {
         else if (capa.sel == 1) capa.camara = !capa.camara;
         else if (capa.sel == 2) capa.separacion -= 15;
         else if (capa.sel == 3) capa.separacion += 15;
-        else capa.menu = -1;
+        else if (capa.sel == 4) {
+            if (aruco == null) { capa.estado = "OpenCV no cargó"; return; }
+            porMarcadores = !porMarcadores;
+            capa.opciones[4] = porMarcadores ? "Rastreo: marcadores" : "Rastreo: manos";
+            capa.muestras[0] = capa.muestras[1] = null;
+        } else capa.menu = -1;
     }
 
     private void elegirPose(int l) {
-        float x = stick[l][0], y = stick[l][1];
+        float x = l == 0 ? -stick[l][0] : stick[l][0], y = stick[l][1]; // izquierdo en espejo
         if (!presionado[l] || Math.hypot(x, y) < 0.6) return;
         if (Math.abs(y) > Math.abs(x)) capa.pose[l] = y < 0 ? 1 : 4;
         else capa.pose[l] = x > 0 ? 2 : 3;
@@ -264,7 +322,7 @@ public class MainActivity extends ComponentActivity {
     static class Capa extends View {
         final Muestra[] muestras = new Muestra[2];
         final int[] pose = new int[2];
-        final String[] opciones = {"Modo VR sí/no", "Cámara sí/no", "Juntar ojos", "Separar ojos", "Cerrar"};
+        final String[] opciones = {"Modo VR sí/no", "Cámara sí/no", "Juntar ojos", "Separar ojos", "Rastreo: manos", "Cerrar"};
         int menu = -1, sel;
         boolean vr = true, camara = true;
         float separacion;
@@ -275,9 +333,9 @@ public class MainActivity extends ComponentActivity {
         String boton = "-";
         volatile String estado = "Iniciando…";
         volatile int ancho = 480, alto = 360;
-        private final String[] nombres = {"abierta", "apuntar", "puño", "paz", "pulgar arriba"};
+        private final String[] nombres = {"abierta", "apuntar", "puño", "paz", "pulgar arriba", "rock", "pistola"};
         // pulgar, índice, medio, anular, meñique
-        private final int[][] dedos = {{1, 1, 1, 1, 1}, {0, 1, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 1, 1, 0, 0}, {1, 0, 0, 0, 0}};
+        private final int[][] dedos = {{1, 1, 1, 1, 1}, {0, 1, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 1, 1, 0, 0}, {1, 0, 0, 0, 0}, {0, 1, 0, 0, 1}, {1, 1, 0, 0, 0}};
         private final float[][] pos = new float[2][];
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private long antes;
