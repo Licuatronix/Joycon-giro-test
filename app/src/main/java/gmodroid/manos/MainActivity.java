@@ -7,6 +7,9 @@ import android.graphics.*;
 import android.hardware.camera2.CaptureRequest;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.util.Range;
 import android.view.View;
 import android.view.WindowManager;
@@ -26,6 +29,7 @@ import com.google.mediapipe.tasks.core.Delegate;
 import com.google.mediapipe.tasks.vision.core.RunningMode;
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker;
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
 
@@ -39,7 +43,7 @@ public class MainActivity extends ComponentActivity {
 
     // Una detección: posición, distancia, velocidad por ms y hora de la imagen
     static class Muestra {
-        float x, y, cm, vx, vy;
+        float x, y, cm, ang;
         long t;
     }
 
@@ -53,7 +57,6 @@ public class MainActivity extends ComponentActivity {
         raiz.addView(previa);
         raiz.addView(capa);
         setContentView(raiz);
-        capa.setOnClickListener(v -> capa.modo = (capa.modo + 1) % 3);
         detector = HandLandmarker.createFromOptions(this, HandLandmarker.HandLandmarkerOptions.builder()
                 .setBaseOptions(BaseOptions.builder()
                         .setModelAssetPath("hand_landmarker.task")
@@ -109,21 +112,18 @@ public class MainActivity extends ComponentActivity {
         capa.ancho = w;
         capa.alto = h;
 
-        for (int i = 0; i < r.landmarks().size(); i++) {
-            List<NormalizedLandmark> m = r.landmarks().get(i);
-            int lado = r.handednesses().get(i).get(0).categoryName().equals("Left") ? 1 : 0;
+        List<Muestra> nuevas = new ArrayList<>();
+        for (List<NormalizedLandmark> m : r.landmarks()) {
             Muestra n = new Muestra();
             n.x = m.get(0).x();
             n.y = m.get(0).y();
             n.cm = (float) (0.75 * w / Math.max(dist(m, 0, 9, w, h) / 9.0, dist(m, 5, 17, w, h) / 6.5));
+            // Inclinación: de la muñeca a la base del dedo medio (0 = hacia arriba)
+            n.ang = (float) Math.toDegrees(Math.atan2((m.get(9).x() - n.x) * w, (n.y - m.get(9).y()) * h));
             n.t = t0;
-            Muestra a = capa.muestras[lado];
-            if (a != null && t0 > a.t && t0 - a.t < 300) {
-                n.vx = 0.5f * a.vx + 0.5f * (n.x - a.x) / (t0 - a.t);
-                n.vy = 0.5f * a.vy + 0.5f * (n.y - a.y) / (t0 - a.t);
-            }
-            capa.muestras[lado] = n;
+            nuevas.add(n);
         }
+        asignar(nuevas, t0);
 
         long ahora = SystemClock.uptimeMillis();
         detecciones++;
@@ -135,23 +135,104 @@ public class MainActivity extends ComponentActivity {
         }
     }
 
+    // Cada mano sigue siendo la misma mientras se mueva cerca de donde estaba
+    private void asignar(List<Muestra> n, long t) {
+        Muestra izq = capa.muestras[0], der = capa.muestras[1];
+        if (izq != null && t - izq.t > 600) izq = null;
+        if (der != null && t - der.t > 600) der = null;
+        if (n.size() >= 2) {
+            Muestra a = n.get(0), b = n.get(1);
+            boolean directo = izq == null && der == null ? a.x <= b.x
+                    : lejos(a, izq) + lejos(b, der) <= lejos(b, izq) + lejos(a, der);
+            capa.muestras[0] = directo ? a : b;
+            capa.muestras[1] = directo ? b : a;
+        } else if (n.size() == 1) {
+            Muestra a = n.get(0);
+            int lado;
+            if (Math.min(lejos(a, izq), lejos(a, der)) < 0.25) lado = lejos(a, izq) <= lejos(a, der) ? 0 : 1;
+            else if (izq != null && der == null) lado = 1;
+            else if (der != null && izq == null) lado = 0;
+            else lado = a.x < 0.5f ? 0 : 1; // mano nueva: según la mitad de la imagen
+            capa.muestras[lado] = a;
+        }
+    }
+
+    private static double lejos(Muestra a, Muestra b) {
+        return b == null ? 0.3 : Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    // ---------- Joy-Cons: mantener el stick presionado y moverlo ----------
+    private final boolean[] presionado = new boolean[2], elegido = new boolean[2];
+    private final float[][] stick = new float[2][2];
+
+    private static int ladoMando(InputDevice d) {
+        if (d == null || d.getVendorId() != 0x057e) return -1;
+        return d.getProductId() == 0x2006 ? 0 : d.getProductId() == 0x2007 ? 1 : -1;
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        int l = ladoMando(e.getDevice());
+        if (l < 0) return super.dispatchKeyEvent(e);
+        capa.boton = KeyEvent.keyCodeToString(e.getKeyCode());
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_THUMBL || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_THUMBR) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                presionado[l] = true;
+                elegido[l] = false;
+                elegirPose(l);
+            } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                presionado[l] = false;
+                if (!elegido[l]) capa.pose[l] = 0; // click sin mover: mano abierta
+            }
+        }
+        return true;
+    }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        int l = ladoMando(e.getDevice());
+        if (l < 0) return super.dispatchGenericMotionEvent(e);
+        // Cada mando usa ejes distintos: se toma el par que más se mueve
+        int[][] pares = {{MotionEvent.AXIS_X, MotionEvent.AXIS_Y}, {MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ},
+                {MotionEvent.AXIS_RX, MotionEvent.AXIS_RY}};
+        float x = 0, y = 0;
+        for (int[] p : pares) {
+            float px = e.getAxisValue(p[0]), py = e.getAxisValue(p[1]);
+            if (Math.hypot(px, py) > Math.hypot(x, y)) { x = px; y = py; }
+        }
+        stick[l][0] = x;
+        stick[l][1] = y;
+        capa.palanca[l] = String.format("%.1f, %.1f", x, y);
+        elegirPose(l);
+        return true;
+    }
+
+    private void elegirPose(int l) {
+        float x = stick[l][0], y = stick[l][1];
+        if (!presionado[l] || Math.hypot(x, y) < 0.6) return;
+        if (Math.abs(y) > Math.abs(x)) capa.pose[l] = y < 0 ? 1 : 4; // arriba apuntar, abajo pulgar
+        else capa.pose[l] = x > 0 ? 2 : 3;                           // derecha puño, izquierda paz
+        elegido[l] = true;
+    }
+
     private static double dist(List<NormalizedLandmark> m, int a, int b, int w, int h) {
         return Math.hypot((m.get(a).x() - m.get(b).x()) * w, (m.get(a).y() - m.get(b).y()) * h);
     }
 
-    // Dibuja las manos virtuales en cada refresco de pantalla
+    // Dibuja las manos cuadradas en cada refresco de pantalla
     static class Capa extends View {
         final Muestra[] muestras = new Muestra[2];
+        final int[] pose = new int[2];
+        final String[] palanca = {"-", "-"};
+        String boton = "-";
         volatile String estado = "Iniciando…";
         volatile int ancho = 480, alto = 360;
-        int modo = 1;
-        private final String[] modos = {"Directo", "Suavizado", "Suavizado + predicción"};
+        private final String[] nombres = {"abierta", "apuntar", "puño", "paz", "pulgar arriba"};
+        // pulgar, índice, medio, anular, meñique
+        private final int[][] dedos = {{1, 1, 1, 1, 1}, {0, 1, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 1, 1, 0, 0}, {1, 0, 0, 0, 0}};
         private final float[][] pos = new float[2][];
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private long antes, desde;
-        private int cuadros, fps;
+        private long antes;
 
-        Capa(Context c) { super(c); p.setTextSize(40); }
+        Capa(Context c) { super(c); p.setTextSize(36); }
 
         @Override protected void onDraw(Canvas c) {
             long ahora = SystemClock.uptimeMillis();
@@ -164,28 +245,45 @@ public class MainActivity extends ComponentActivity {
             for (int l = 0; l < 2; l++) {
                 Muestra m = muestras[l];
                 if (m == null || ahora - m.t > 350) { pos[l] = null; continue; }
-                float adelanto = modo == 2 ? Math.min(ahora - m.t, 120) : 0;
-                float[] meta = {m.x + m.vx * adelanto, m.y + m.vy * adelanto, m.cm};
-                if (pos[l] == null || modo == 0) pos[l] = meta;
-                else for (int k = 0; k < 3; k++) pos[l][k] += mezcla * (meta[k] - pos[l][k]);
-                float radio = Math.max(20, Math.min(90, 1800 / pos[l][2]));
-                float px = x0 + pos[l][0] * w, py = y0 + pos[l][1] * h;
-                p.setColor(l == 0 ? 0xcc00bcd4 : 0xccffc107);
-                c.drawCircle(px, py, radio, p);
-                p.setColor(Color.BLACK);
-                c.drawText(l == 0 ? "I" : "D", px - 10, py + 14, p);
+                if (pos[l] == null) pos[l] = new float[]{m.x, m.y, m.cm, m.ang};
+                pos[l][0] += mezcla * (m.x - pos[l][0]);
+                pos[l][1] += mezcla * (m.y - pos[l][1]);
+                pos[l][2] += mezcla * (m.cm - pos[l][2]);
+                pos[l][3] += mezcla * (((m.ang - pos[l][3] + 540) % 360) - 180);
+                // Largo de la palma (9 cm) en píxeles de pantalla
+                float u = Math.max(30, Math.min(250, 0.75f * ancho * 9 / pos[l][2] * s));
+                c.save();
+                c.translate(x0 + pos[l][0] * w, y0 + pos[l][1] * h);
+                c.rotate(pos[l][3]);
+                c.scale(u, u);
+                mano(c, l, dedos[pose[l]], pose[l] == 4);
+                c.restore();
             }
 
-            cuadros++;
-            if (ahora - desde >= 1000) {
-                fps = Math.round(cuadros * 1000f / (ahora - desde));
-                cuadros = 0;
-                desde = ahora;
-            }
             p.setColor(Color.WHITE);
-            c.drawText(modos[modo] + " (toca para cambiar)", 30, 55, p);
-            c.drawText(estado + " | dibujo " + fps + " fps", 30, 105, p);
+            for (int l = 0; l < 2; l++)
+                c.drawText((l == 0 ? "I: " : "D: ") + nombres[pose[l]] + "  stick " + palanca[l], 30, 50 + l * 45, p);
+            c.drawText(estado + " | botón " + boton, 30, 140, p);
             postInvalidateOnAnimation();
+        }
+
+        // Mano de bloques: muñeca en (0,0), dedos hacia arriba, vista desde el dorso
+        private void mano(Canvas c, int l, int[] d, boolean pulgarArriba) {
+            int t = l == 0 ? 1 : -1; // lado del pulgar
+            p.setColor(l == 0 ? 0xdd00bcd4 : 0xddffc107);
+            c.drawRect(-0.5f, -1f, 0.5f, 0f, p);
+            for (int i = 0; i < 4; i++) {
+                float cx = t * (0.375f - 0.25f * i);
+                float largo = d[i + 1] == 1 ? 0.9f : 0.2f;
+                c.drawRect(cx - 0.11f, -1.04f - largo, cx + 0.11f, -1.04f, p);
+            }
+            if (pulgarArriba) bloque(c, t * 0.54f, -1.7f, t * 0.8f, -0.4f);
+            else if (d[0] == 1) bloque(c, t * 0.54f, -0.65f, t * 1.15f, -0.4f);
+            else bloque(c, t * 0.54f, -0.6f, t * 0.68f, -0.25f);
+        }
+
+        private void bloque(Canvas c, float x1, float y1, float x2, float y2) {
+            c.drawRect(Math.min(x1, x2), y1, Math.max(x1, x2), y2, p);
         }
     }
 }
