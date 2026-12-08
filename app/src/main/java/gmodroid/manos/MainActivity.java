@@ -34,7 +34,15 @@ import java.util.List;
 import java.util.concurrent.Executors;
 import org.opencv.android.OpenCVLoader;
 import org.opencv.android.Utils;
+import com.google.mediapipe.tasks.components.containers.Landmark;
+import org.opencv.calib3d.Calib3d;
+import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.MatOfDouble;
+import org.opencv.core.MatOfPoint2f;
+import org.opencv.core.MatOfPoint3f;
+import org.opencv.core.Point;
+import org.opencv.core.Point3;
 import org.opencv.imgproc.Imgproc;
 import org.opencv.objdetect.ArucoDetector;
 import org.opencv.objdetect.Objdetect;
@@ -52,6 +60,7 @@ public class MainActivity extends ComponentActivity {
     // Una detección: posición, distancia, velocidad por ms y hora de la imagen
     static class Muestra {
         float x, y, cm, ang;
+        float[] s = {1, 0, 0}, f = {0, -1, 0};
         long t;
     }
 
@@ -138,13 +147,19 @@ public class MainActivity extends ComponentActivity {
         HandLandmarkerResult r = detector.detectForVideo(new BitmapImageBuilder(foto).build(), t0);
         int w = foto.getWidth(), h = foto.getHeight();
         List<Muestra> nuevas = new ArrayList<>();
-        for (List<NormalizedLandmark> m : r.landmarks()) {
+        for (int i = 0; i < r.landmarks().size(); i++) {
+            List<NormalizedLandmark> m = r.landmarks().get(i);
+            List<Landmark> g = r.worldLandmarks().get(i);
             Muestra n = new Muestra();
             n.x = m.get(0).x();
             n.y = m.get(0).y();
             n.cm = (float) (0.75 * w / Math.max(dist(m, 0, 9, w, h) / 9.0, dist(m, 5, 17, w, h) / 6.5));
             n.ang = (float) Math.toDegrees(Math.atan2((m.get(9).x() - n.x) * w, (n.y - m.get(9).y()) * h));
             n.t = t0;
+            n.s = new float[]{g.get(5).x() - g.get(17).x(), g.get(5).y() - g.get(17).y(), g.get(5).z() - g.get(17).z()};
+            n.f = new float[]{g.get(9).x() - g.get(0).x(), g.get(9).y() - g.get(0).y(), g.get(9).z() - g.get(0).z()};
+            unitario(n.s);
+            unitario(n.f);
             nuevas.add(n);
         }
         asignar(nuevas, t0);
@@ -191,6 +206,7 @@ public class MainActivity extends ComponentActivity {
             n.cm = (float) (0.75 * foto.getWidth() / pxPorCm);
             n.ang = (float) Math.toDegrees(ang);
             n.t = t;
+            orientar(n, p, id, foto.getWidth(), foto.getHeight());
             mejor[mano] = n;
         }
         for (int m = 0; m < 2; m++)
@@ -198,6 +214,39 @@ public class MainActivity extends ComponentActivity {
         color.release();
         gris.release();
         ids.release();
+    }
+
+    // Rotación 3D a partir de las cuatro esquinas del marcador
+    private static void orientar(Muestra n, double[][] p, int id, int w, int h) {
+        MatOfPoint3f modelo = new MatOfPoint3f(new Point3(-1, 1, 0), new Point3(1, 1, 0),
+                new Point3(1, -1, 0), new Point3(-1, -1, 0));
+        MatOfPoint2f vistos = new MatOfPoint2f(new Point(p[0][0], p[0][1]), new Point(p[1][0], p[1][1]),
+                new Point(p[2][0], p[2][1]), new Point(p[3][0], p[3][1]));
+        Mat k = Mat.eye(3, 3, CvType.CV_64F), rvec = new Mat(), tvec = new Mat(), r = new Mat();
+        k.put(0, 0, 0.75 * w, 0, w / 2.0, 0, 0.75 * w, h / 2.0, 0, 0, 1);
+        if (Calib3d.solvePnP(modelo, vistos, k, new MatOfDouble(), rvec, tvec, false, Calib3d.SOLVEPNP_IPPE_SQUARE)) {
+            Calib3d.Rodrigues(rvec, r);
+            int cara = id / 2;
+            // dorso: eje x del marcador; palma: invertido; interior: su normal
+            int columna = cara == 2 ? 2 : 0;
+            float signo = cara == 1 || (cara == 2 && id % 2 == 1) ? -1 : 1;
+            for (int i = 0; i < 3; i++) {
+                n.s[i] = signo * (float) r.get(i, columna)[0];
+                n.f[i] = (float) r.get(i, 1)[0];
+            }
+        }
+        modelo.release();
+        vistos.release();
+        k.release();
+        rvec.release();
+        tvec.release();
+        r.release();
+    }
+
+    static void unitario(float[] v) {
+        float l = (float) Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (l < 1e-6f) return;
+        for (int i = 0; i < 3; i++) v[i] /= l;
     }
 
     // Cada mano sigue siendo la misma mientras se mueva cerca de donde estaba
@@ -253,7 +302,10 @@ public class MainActivity extends ComponentActivity {
         boolean esMenu = sc == 309 || (l == 0 && k == KeyEvent.KEYCODE_BUTTON_MODE);
         boolean gatillo = k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1 || sc == 310 || sc == 311;
         boolean zeta = k == KeyEvent.KEYCODE_BUTTON_L2 || k == KeyEvent.KEYCODE_BUTTON_R2 || sc == 312 || sc == 313;
-        if ((gatillo || zeta) && abajo && presionado[l]) {
+        if (l == 1 && sc == 305 && abajo && capa.menu >= 0 && capa.apuntado >= 0) {
+            capa.sel = capa.apuntado;
+            activar();
+        } else if ((gatillo || zeta) && abajo && presionado[l]) {
             capa.pose[l] = zeta ? 6 : 5;
             elegido[l] = true;
         } else if (esMenu) {
@@ -337,7 +389,9 @@ public class MainActivity extends ComponentActivity {
         PreviewView previa;
         private Bitmap foto;
         private long ultimaFoto;
-        private final float[][] ancla = {{0.35f, 0.5f}, {0.65f, 0.5f}};
+        private final float[][] ancla = {{0.35f, 0.5f, 40}, {0.65f, 0.5f, 40}};
+        private final float[][] rot = {{1, 0, 0, 0, -1, 0}, {1, 0, 0, 0, -1, 0}};
+        int apuntado = -1;
         String boton = "-";
         volatile String estado = "Iniciando…";
         volatile int ancho = 480, alto = 360;
@@ -364,12 +418,18 @@ public class MainActivity extends ComponentActivity {
                 pos[l][3] += mezcla * (((m.ang - pos[l][3] + 540) % 360) - 180);
                 ancla[l][0] = pos[l][0];
                 ancla[l][1] = pos[l][1];
+                ancla[l][2] = pos[l][2];
+                for (int k = 0; k < 3; k++) {
+                    rot[l][k] += mezcla * (m.s[k] - rot[l][k]);
+                    rot[l][3 + k] += mezcla * (m.f[k] - rot[l][3 + k]);
+                }
             }
             if (camara && previa != null && ahora - ultimaFoto >= 33) {
                 foto = previa.getBitmap();
                 ultimaFoto = ahora;
             }
             c.drawColor(Color.BLACK);
+            apuntado = -1;
             if (vr) {
                 float mitad = getWidth() / 2f;
                 for (int i = 0; i < 2; i++) {
@@ -417,28 +477,91 @@ public class MainActivity extends ComponentActivity {
                 c.drawText(nombres[pose[l]], cx, base + t * 1.1f, p);
             }
 
-            // Menú 2D junto a la mano que lo abrió
-            int m = menu;
-            if (m >= 0) {
-                float pw = w * 0.34f, fila = t * 1.8f, ph = fila * opciones.length;
-                float mx = x0 + ancla[m][0] * w + (m == 0 ? t * 2 : -pw - t * 2);
-                float my = y0 + ancla[m][1] * h - ph / 2;
-                mx = Math.max(x0, Math.min(x0 + w - pw, mx));
-                my = Math.max(y0, Math.min(y0 + h - ph, my));
-                p.setColor(0xee1c2430);
-                c.drawRoundRect(mx, my, mx + pw, my + ph, t, t, p);
-                for (int i = 0; i < opciones.length; i++) {
-                    if (i == sel) {
-                        p.setColor(0xff3d6fd1);
-                        c.drawRect(mx, my + i * fila, mx + pw, my + (i + 1) * fila, p);
-                    }
-                    p.setColor(Color.WHITE);
-                    c.drawText(opciones[i], mx + pw / 2, my + i * fila + t * 1.25f, p);
-                }
-            }
+            if (menu >= 0) menu3d(c, menu, x0, y0, w, h, s);
 
             p.setColor(Color.WHITE);
             c.drawText(estado + " | " + boton, x0 + w / 2, y0 + t * 1.3f, p);
+        }
+
+        // Panel en perspectiva que sigue la rotación de la mano
+        private void menu3d(Canvas c, int l, float x0, float y0, float w, float h, float s) {
+            // Eje horizontal (U) y vertical (V) del panel, con algo de resistencia a quedar de canto
+            float[] u = {rot[l][0] * 0.75f + 0.25f, rot[l][1] * 0.75f, rot[l][2] * 0.75f};
+            float[] v = {-rot[l][3] * 0.75f, -rot[l][4] * 0.75f + 0.25f, -rot[l][5] * 0.75f};
+            unitario(u);
+            float punto = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+            for (int i = 0; i < 3; i++) v[i] -= punto * u[i];
+            unitario(v);
+            // Si se vería por detrás, se voltea para que el texto no salga en espejo
+            if (u[0] * v[1] - u[1] * v[0] < 0) for (int i = 0; i < 3; i++) u[i] = -u[i];
+
+            float foco = 0.75f * ancho;
+            float z = Math.max(28, Math.min(50, ancla[l][2]));
+            float cx = (ancla[l][0] - 0.5f) * ancho / foco * z + (l == 0 ? 13 : -13);
+            float cy = (ancla[l][1] - 0.5f) * alto / foco * z - 4;
+            float medioAncho = 8, medioAlto = opciones.length * 1.3f;
+            int[][] esquina = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+            float[] dst = new float[8];
+            for (int i = 0; i < 4; i++) {
+                float a = esquina[i][0] * medioAncho, b = esquina[i][1] * medioAlto;
+                float zz = Math.max(10, z + u[2] * a + v[2] * b);
+                dst[2 * i] = x0 + w / 2 + (cx + u[0] * a + v[0] * b) * foco / zz * s;
+                dst[2 * i + 1] = y0 + h / 2 + (cy + u[1] * a + v[1] * b) * foco / zz * s;
+            }
+            // Mantener el panel dentro de la vista
+            float minX = Math.min(Math.min(dst[0], dst[2]), Math.min(dst[4], dst[6]));
+            float maxX = Math.max(Math.max(dst[0], dst[2]), Math.max(dst[4], dst[6]));
+            float minY = Math.min(Math.min(dst[1], dst[3]), Math.min(dst[5], dst[7]));
+            float maxY = Math.max(Math.max(dst[1], dst[3]), Math.max(dst[5], dst[7]));
+            float dx = minX < x0 ? x0 - minX : maxX > x0 + w ? x0 + w - maxX : 0;
+            float dy = minY < y0 ? y0 - minY : maxY > y0 + h ? y0 + h - maxY : 0;
+            for (int i = 0; i < 8; i += 2) { dst[i] += dx; dst[i + 1] += dy; }
+
+            float alturaFila = 170, total = alturaFila * opciones.length;
+            Matrix plano = new Matrix(), inversa = new Matrix();
+            if (!plano.setPolyToPoly(new float[]{0, 0, 1000, 0, 1000, total, 0, total}, 0, dst, 0, 4)) return;
+
+            // Puntero de la mano derecha en pose "apuntar"
+            float[] cursor = null, punta = null;
+            if (pose[1] == 1 && pos[1] != null) {
+                float um = Math.max(30, Math.min(250, 0.75f * ancho * 9 / pos[1][2] * s));
+                float co = (float) Math.cos(Math.toRadians(pos[1][3])), se = (float) Math.sin(Math.toRadians(pos[1][3]));
+                float lx = -0.375f, ly = -1.94f; // punta del índice derecho
+                punta = new float[]{x0 + pos[1][0] * w + um * (lx * co - ly * se),
+                        y0 + pos[1][1] * h + um * (lx * se + ly * co)};
+                cursor = new float[]{punta[0] + se * um * 1.2f, punta[1] - co * um * 1.2f};
+                if (plano.invert(inversa)) {
+                    float[] q = cursor.clone();
+                    inversa.mapPoints(q);
+                    if (q[0] >= 0 && q[0] < 1000 && q[1] >= 0 && q[1] < total) {
+                        apuntado = (int) (q[1] / alturaFila);
+                        sel = apuntado;
+                    }
+                }
+            }
+
+            c.save();
+            c.concat(plano);
+            p.setColor(0xee1c2430);
+            c.drawRoundRect(0, 0, 1000, total, 50, 50, p);
+            p.setTextSize(85);
+            for (int i = 0; i < opciones.length; i++) {
+                if (i == sel) {
+                    p.setColor(0xff3d6fd1);
+                    c.drawRect(0, i * alturaFila, 1000, (i + 1) * alturaFila, p);
+                }
+                p.setColor(Color.WHITE);
+                c.drawText(opciones[i], 500, i * alturaFila + 115, p);
+            }
+            c.restore();
+
+            if (cursor != null) {
+                p.setColor(0xffff5252);
+                p.setStrokeWidth(5);
+                c.drawLine(punta[0], punta[1], cursor[0], cursor[1], p);
+                c.drawCircle(cursor[0], cursor[1], 12, p);
+            }
+            p.setTextSize(w / 32);
         }
 
         // Mano de bloques: muñeca en (0,0), dedos hacia arriba, vista desde el dorso
