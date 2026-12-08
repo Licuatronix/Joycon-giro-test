@@ -150,36 +150,51 @@ public class MainActivity extends ComponentActivity {
         asignar(nuevas, t0);
     }
 
-    // Marcadores: id 0 = izquierda, id 1 = derecha. Ignora las manos de otras personas
+    // Pares = izquierda, impares = derecha. 0-1 dorso, 2-3 palma, 4-5 costado interior
     private void buscarMarcadores(Bitmap foto, long t) {
         Mat color = new Mat(), gris = new Mat(), ids = new Mat();
         Utils.bitmapToMat(foto, color);
         Imgproc.cvtColor(color, gris, Imgproc.COLOR_RGBA2GRAY);
         List<Mat> esquinas = new ArrayList<>();
         aruco.detectMarkers(gris, esquinas, ids);
+        Muestra[] mejor = new Muestra[2];
+        double[] frente = new double[2];
         for (int i = 0; i < esquinas.size(); i++) {
             int id = (int) ids.get(i, 0)[0];
             double[][] p = new double[4][];
-            double cx = 0, cy = 0, lado = 0;
+            double cx = 0, cy = 0;
             for (int k = 0; k < 4; k++) {
                 p[k] = esquinas.get(i).get(0, k);
                 cx += p[k][0] / 4;
                 cy += p[k][1] / 4;
             }
             esquinas.get(i).release();
-            if (id < 0 || id > 1) continue;
-            for (int k = 0; k < 4; k++)
-                lado += Math.hypot(p[(k + 1) % 4][0] - p[k][0], p[(k + 1) % 4][1] - p[k][1]) / 4;
+            if (id < 0 || id > 5) continue;
+            int mano = id % 2;
+            double real = id < 4 ? 5 : 3.5; // lado impreso en cm
+            double lado = 0, area = 0;
+            for (int k = 0; k < 4; k++) {
+                int j = (k + 1) % 4;
+                lado = Math.max(lado, Math.hypot(p[j][0] - p[k][0], p[j][1] - p[k][1]));
+                area += p[k][0] * p[j][1] - p[j][0] * p[k][1];
+            }
+            // Si se ven varios de una mano, gana el que está más de frente
+            double nota = Math.abs(area) / 2 / (real * real);
+            if (nota <= frente[mano]) continue;
+            frente[mano] = nota;
+            double pxPorCm = lado / real;
             double ang = Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]);
-            double bajar = lado / 5 * 4.5; // del dorso a la muñeca: 4,5 cm
+            double bajar = pxPorCm * 4.5; // hasta la muñeca
             Muestra n = new Muestra();
             n.x = (float) ((cx - Math.sin(ang) * bajar) / foto.getWidth());
             n.y = (float) ((cy + Math.cos(ang) * bajar) / foto.getHeight());
-            n.cm = (float) (0.75 * foto.getWidth() * 5 / lado);
+            n.cm = (float) (0.75 * foto.getWidth() / pxPorCm);
             n.ang = (float) Math.toDegrees(ang);
             n.t = t;
-            capa.muestras[id] = n;
+            mejor[mano] = n;
         }
+        for (int m = 0; m < 2; m++)
+            if (mejor[m] != null) capa.muestras[m] = mejor[m];
         color.release();
         gris.release();
         ids.release();
@@ -221,7 +236,6 @@ public class MainActivity extends ComponentActivity {
     }
 
     private int ejeMenu;
-    private boolean flecha;
 
     @Override public void onWindowFocusChanged(boolean foco) {
         super.onWindowFocusChanged(foco);
@@ -235,9 +249,8 @@ public class MainActivity extends ComponentActivity {
         int k = e.getKeyCode(), sc = e.getScanCode();
         boolean abajo = e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0;
         capa.boton = KeyEvent.keyCodeToString(k) + " (" + sc + ")";
-        // X en el derecho, flecha arriba en el izquierdo
-        boolean esMenu = l == 1 ? (k == KeyEvent.KEYCODE_BUTTON_X || sc == 307)
-                : (k == KeyEvent.KEYCODE_DPAD_UP || sc == 544);
+        // Botón de captura del Joy-Con izquierdo
+        boolean esMenu = sc == 309 || (l == 0 && k == KeyEvent.KEYCODE_BUTTON_MODE);
         boolean gatillo = k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1 || sc == 310 || sc == 311;
         boolean zeta = k == KeyEvent.KEYCODE_BUTTON_L2 || k == KeyEvent.KEYCODE_BUTTON_R2 || sc == 312 || sc == 313;
         if ((gatillo || zeta) && abajo && presionado[l]) {
@@ -263,11 +276,6 @@ public class MainActivity extends ComponentActivity {
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
         int l = ladoMando(e.getDevice());
         if (l < 0) return super.dispatchGenericMotionEvent(e);
-        if (l == 0) { // algunas versiones mandan las flechas como eje
-            boolean arriba = e.getAxisValue(MotionEvent.AXIS_HAT_Y) < -0.5f;
-            if (arriba && !flecha) alternarMenu(0);
-            flecha = arriba;
-        }
         int[][] pares = {{MotionEvent.AXIS_X, MotionEvent.AXIS_Y}, {MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ},
                 {MotionEvent.AXIS_RX, MotionEvent.AXIS_RY}};
         float x = 0, y = 0;
