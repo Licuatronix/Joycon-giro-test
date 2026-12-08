@@ -52,9 +52,11 @@ public class MainActivity extends ComponentActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         previa = new PreviewView(this);
         previa.setScaleType(PreviewView.ScaleType.FIT_CENTER);
+        previa.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
         capa = new Capa(this);
         FrameLayout raiz = new FrameLayout(this);
-        raiz.addView(previa);
+        raiz.addView(previa, new FrameLayout.LayoutParams(640, 480)); // queda tapada por la capa
+        capa.previa = previa;
         raiz.addView(capa);
         setContentView(raiz);
         detector = HandLandmarker.createFromOptions(this, HandLandmarker.HandLandmarkerOptions.builder()
@@ -170,18 +172,36 @@ public class MainActivity extends ComponentActivity {
         return d.getProductId() == 0x2006 ? 0 : d.getProductId() == 0x2007 ? 1 : -1;
     }
 
+    private int ejeMenu;
+    private boolean flecha;
+
+    @Override public void onWindowFocusChanged(boolean foco) {
+        super.onWindowFocusChanged(foco);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         int l = ladoMando(e.getDevice());
         if (l < 0) return super.dispatchKeyEvent(e);
-        capa.boton = KeyEvent.keyCodeToString(e.getKeyCode());
-        if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_THUMBL || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_THUMBR) {
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+        int k = e.getKeyCode(), sc = e.getScanCode();
+        boolean abajo = e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0;
+        capa.boton = KeyEvent.keyCodeToString(k) + " (" + sc + ")";
+        // X en el derecho, flecha arriba en el izquierdo
+        boolean esMenu = l == 1 ? (k == KeyEvent.KEYCODE_BUTTON_X || sc == 307)
+                : (k == KeyEvent.KEYCODE_DPAD_UP || sc == 544);
+        if (esMenu) {
+            if (abajo) alternarMenu(l);
+        } else if (k == KeyEvent.KEYCODE_BUTTON_THUMBL || k == KeyEvent.KEYCODE_BUTTON_THUMBR) {
+            if (capa.menu == l) {
+                if (abajo) activar();
+            } else if (abajo) {
                 presionado[l] = true;
                 elegido[l] = false;
                 elegirPose(l);
-            } else if (e.getAction() == KeyEvent.ACTION_UP) {
+            } else if (e.getAction() == KeyEvent.ACTION_UP && presionado[l]) {
                 presionado[l] = false;
-                if (!elegido[l]) capa.pose[l] = 0; // click sin mover: mano abierta
+                if (!elegido[l]) capa.pose[l] = 0;
             }
         }
         return true;
@@ -190,7 +210,11 @@ public class MainActivity extends ComponentActivity {
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
         int l = ladoMando(e.getDevice());
         if (l < 0) return super.dispatchGenericMotionEvent(e);
-        // Cada mando usa ejes distintos: se toma el par que más se mueve
+        if (l == 0) { // algunas versiones mandan las flechas como eje
+            boolean arriba = e.getAxisValue(MotionEvent.AXIS_HAT_Y) < -0.5f;
+            if (arriba && !flecha) alternarMenu(0);
+            flecha = arriba;
+        }
         int[][] pares = {{MotionEvent.AXIS_X, MotionEvent.AXIS_Y}, {MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ},
                 {MotionEvent.AXIS_RX, MotionEvent.AXIS_RY}};
         float x = 0, y = 0;
@@ -200,16 +224,35 @@ public class MainActivity extends ComponentActivity {
         }
         stick[l][0] = x;
         stick[l][1] = y;
-        capa.palanca[l] = String.format("%.1f, %.1f", x, y);
-        elegirPose(l);
+        if (capa.menu == l) {
+            int dir = y > 0.6f ? 1 : y < -0.6f ? -1 : 0;
+            int n = capa.opciones.length;
+            if (dir != 0 && dir != ejeMenu) capa.sel = (capa.sel + dir + n) % n;
+            ejeMenu = dir;
+        } else elegirPose(l);
         return true;
+    }
+
+    private void alternarMenu(int l) {
+        capa.menu = capa.menu == l ? -1 : l;
+        capa.sel = 0;
+        ejeMenu = 0;
+        presionado[l] = false;
+    }
+
+    private void activar() {
+        if (capa.sel == 0) capa.vr = !capa.vr;
+        else if (capa.sel == 1) capa.camara = !capa.camara;
+        else if (capa.sel == 2) capa.separacion -= 15;
+        else if (capa.sel == 3) capa.separacion += 15;
+        else capa.menu = -1;
     }
 
     private void elegirPose(int l) {
         float x = stick[l][0], y = stick[l][1];
         if (!presionado[l] || Math.hypot(x, y) < 0.6) return;
-        if (Math.abs(y) > Math.abs(x)) capa.pose[l] = y < 0 ? 1 : 4; // arriba apuntar, abajo pulgar
-        else capa.pose[l] = x > 0 ? 2 : 3;                           // derecha puño, izquierda paz
+        if (Math.abs(y) > Math.abs(x)) capa.pose[l] = y < 0 ? 1 : 4;
+        else capa.pose[l] = x > 0 ? 2 : 3;
         elegido[l] = true;
     }
 
@@ -221,7 +264,14 @@ public class MainActivity extends ComponentActivity {
     static class Capa extends View {
         final Muestra[] muestras = new Muestra[2];
         final int[] pose = new int[2];
-        final String[] palanca = {"-", "-"};
+        final String[] opciones = {"Modo VR sí/no", "Cámara sí/no", "Juntar ojos", "Separar ojos", "Cerrar"};
+        int menu = -1, sel;
+        boolean vr = true, camara = true;
+        float separacion;
+        PreviewView previa;
+        private Bitmap foto;
+        private long ultimaFoto;
+        private final float[][] ancla = {{0.35f, 0.5f}, {0.65f, 0.5f}};
         String boton = "-";
         volatile String estado = "Iniciando…";
         volatile int ancho = 480, alto = 360;
@@ -238,10 +288,6 @@ public class MainActivity extends ComponentActivity {
             long ahora = SystemClock.uptimeMillis();
             float mezcla = (float) (1 - Math.exp(-(ahora - antes) / 50.0));
             antes = ahora;
-            float s = Math.min(getWidth() / (float) ancho, getHeight() / (float) alto);
-            float w = ancho * s, h = alto * s;
-            float x0 = (getWidth() - w) / 2, y0 = (getHeight() - h) / 2;
-
             for (int l = 0; l < 2; l++) {
                 Muestra m = muestras[l];
                 if (m == null || ahora - m.t > 350) { pos[l] = null; continue; }
@@ -250,7 +296,35 @@ public class MainActivity extends ComponentActivity {
                 pos[l][1] += mezcla * (m.y - pos[l][1]);
                 pos[l][2] += mezcla * (m.cm - pos[l][2]);
                 pos[l][3] += mezcla * (((m.ang - pos[l][3] + 540) % 360) - 180);
-                // Largo de la palma (9 cm) en píxeles de pantalla
+                ancla[l][0] = pos[l][0];
+                ancla[l][1] = pos[l][1];
+            }
+            if (camara && previa != null && ahora - ultimaFoto >= 33) {
+                foto = previa.getBitmap();
+                ultimaFoto = ahora;
+            }
+            c.drawColor(Color.BLACK);
+            if (vr) {
+                float mitad = getWidth() / 2f;
+                for (int i = 0; i < 2; i++) {
+                    c.save();
+                    c.clipRect(i * mitad, 0, (i + 1) * mitad, getHeight());
+                    ojo(c, i * mitad + (i == 0 ? -separacion : separacion), mitad);
+                    c.restore();
+                }
+            } else ojo(c, 0, getWidth());
+            postInvalidateOnAnimation();
+        }
+
+        // Todo lo que ve un ojo
+        private void ojo(Canvas c, float borde, float anchoOjo) {
+            float s = Math.min(anchoOjo / ancho, getHeight() / (float) alto);
+            float w = ancho * s, h = alto * s;
+            float x0 = borde + (anchoOjo - w) / 2, y0 = (getHeight() - h) / 2;
+            if (camara && foto != null) c.drawBitmap(foto, null, new RectF(x0, y0, x0 + w, y0 + h), null);
+
+            for (int l = 0; l < 2; l++) {
+                if (pos[l] == null) continue;
                 float u = Math.max(30, Math.min(250, 0.75f * ancho * 9 / pos[l][2] * s));
                 c.save();
                 c.translate(x0 + pos[l][0] * w, y0 + pos[l][1] * h);
@@ -260,11 +334,45 @@ public class MainActivity extends ComponentActivity {
                 c.restore();
             }
 
+            // Indicador inferior: qué pose hace cada mano
+            float t = w / 32;
+            p.setTextSize(t);
+            p.setTextAlign(Paint.Align.CENTER);
+            for (int l = 0; l < 2; l++) {
+                float cx = x0 + w * (l == 0 ? 0.36f : 0.64f), base = y0 + h - t * 1.8f;
+                p.setColor(0x99000000);
+                c.drawRoundRect(cx - w * 0.12f, base - t * 4, cx + w * 0.12f, base + t * 1.5f, t, t, p);
+                c.save();
+                c.translate(cx, base);
+                c.scale(t * 1.6f, t * 1.6f);
+                mano(c, l, dedos[pose[l]], pose[l] == 4);
+                c.restore();
+                p.setColor(Color.WHITE);
+                c.drawText(nombres[pose[l]], cx, base + t * 1.1f, p);
+            }
+
+            // Menú 2D junto a la mano que lo abrió
+            int m = menu;
+            if (m >= 0) {
+                float pw = w * 0.34f, fila = t * 1.8f, ph = fila * opciones.length;
+                float mx = x0 + ancla[m][0] * w + (m == 0 ? t * 2 : -pw - t * 2);
+                float my = y0 + ancla[m][1] * h - ph / 2;
+                mx = Math.max(x0, Math.min(x0 + w - pw, mx));
+                my = Math.max(y0, Math.min(y0 + h - ph, my));
+                p.setColor(0xee1c2430);
+                c.drawRoundRect(mx, my, mx + pw, my + ph, t, t, p);
+                for (int i = 0; i < opciones.length; i++) {
+                    if (i == sel) {
+                        p.setColor(0xff3d6fd1);
+                        c.drawRect(mx, my + i * fila, mx + pw, my + (i + 1) * fila, p);
+                    }
+                    p.setColor(Color.WHITE);
+                    c.drawText(opciones[i], mx + pw / 2, my + i * fila + t * 1.25f, p);
+                }
+            }
+
             p.setColor(Color.WHITE);
-            for (int l = 0; l < 2; l++)
-                c.drawText((l == 0 ? "I: " : "D: ") + nombres[pose[l]] + "  stick " + palanca[l], 30, 50 + l * 45, p);
-            c.drawText(estado + " | botón " + boton, 30, 140, p);
-            postInvalidateOnAnimation();
+            c.drawText(estado + " | " + boton, x0 + w / 2, y0 + t * 1.3f, p);
         }
 
         // Mano de bloques: muñeca en (0,0), dedos hacia arriba, vista desde el dorso
