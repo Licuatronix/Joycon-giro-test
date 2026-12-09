@@ -82,6 +82,7 @@ public class MainActivity extends ComponentActivity {
         previa.setScaleType(PreviewView.ScaleType.FIT_CENTER);
         previa.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
         capa = new Capa(this);
+        capa.rueda = presionado;
         capa.setOnTouchListener((v, ev) -> {
             if (capa.esperando && ev.getX() < 300 && ev.getY() > v.getHeight() - 150) finish();
             return true;
@@ -327,31 +328,21 @@ public class MainActivity extends ComponentActivity {
         capa.boton = KeyEvent.keyCodeToString(k) + " (" + sc + ")";
         if (e.getAction() == KeyEvent.ACTION_UP) teclas.remove(sc); else teclas.add(sc);
         if (capa.esperando) {
-            if (sc == 305 && abajo && joycons()) { capa.esperando = false; teclas.clear(); }
+            if (sc == 305 && abajo && joycons()) { capa.esperando = false; teclas.clear(); recalibrar(); }
             return true;
         }
         // Botón de captura del Joy-Con izquierdo
         boolean esMenu = sc == 309 || (l == 0 && k == KeyEvent.KEYCODE_BUTTON_MODE);
-        boolean gatillo = k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1 || sc == 310 || sc == 311;
-        boolean zeta = k == KeyEvent.KEYCODE_BUTTON_L2 || k == KeyEvent.KEYCODE_BUTTON_R2 || sc == 312 || sc == 313;
         if (l == 1 && sc == 305 && abajo && capa.menu >= 0 && capa.apuntado >= 0) {
             capa.sel = capa.apuntado;
             activar();
-        } else if ((gatillo || zeta) && abajo && presionado[l]) {
-            capa.pose[l] = zeta ? 6 : 5;
-            elegido[l] = true;
         } else if (esMenu) {
             if (abajo) alternarMenu(l);
         } else if (k == KeyEvent.KEYCODE_BUTTON_THUMBL || k == KeyEvent.KEYCODE_BUTTON_THUMBR) {
-            if (capa.menu == l) {
-                if (abajo) activar();
-            } else if (abajo) {
-                presionado[l] = true;
-                elegido[l] = false;
+            if (abajo && capa.menu == l) activar();
+            else if (abajo) {
+                presionado[l] = !presionado[l];
                 elegirPose(l);
-            } else if (e.getAction() == KeyEvent.ACTION_UP && presionado[l]) {
-                presionado[l] = false;
-                if (!elegido[l]) capa.pose[l] = 0;
             }
         }
         return true;
@@ -395,15 +386,26 @@ public class MainActivity extends ComponentActivity {
             porMarcadores = !porMarcadores;
             capa.opciones[4] = porMarcadores ? "Rastreo: marcadores" : "Rastreo: manos";
             capa.muestras[0] = capa.muestras[1] = null;
+        } else if (capa.sel == 5) {
+            recalibrar();
+            capa.menu = -1;
         } else capa.menu = -1;
     }
 
     private void elegirPose(int l) {
-        float x = l == 0 ? -stick[l][0] : stick[l][0], y = stick[l][1]; // izquierdo en espejo
+        float x = l == 0 ? -stick[l][0] : stick[l][0], y = stick[l][1]; // izquierda en espejo
         if (!presionado[l] || Math.hypot(x, y) < 0.6) return;
-        if (Math.abs(y) > Math.abs(x)) capa.pose[l] = y < 0 ? 1 : 4;
-        else capa.pose[l] = x > 0 ? 2 : 3;
-        elegido[l] = true;
+        int sector = ((int) Math.round(Math.atan2(x, -y) / (Math.PI / 4)) + 8) % 8;
+        if (Capa.RUEDA[sector] >= 0) capa.pose[l] = Capa.RUEDA[sector];
+    }
+
+    private float inclinacion0;
+    private int calibracion, calPrevia = -1;
+    private float base;
+
+    private void recalibrar() {
+        inclinacion0 = cabeza[1];
+        calibracion++;
     }
 
     private final java.util.Set<Integer> teclas = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -439,11 +441,12 @@ public class MainActivity extends ComponentActivity {
             while (!isDestroyed()) {
                 capa.listos = joycons();
                 try {
+                    byte[] cuerpo = datos(nombre).toString().getBytes("UTF-8");
                     HttpURLConnection c = (HttpURLConnection) new URL("http://" + ip + ":8080/control").openConnection();
                     c.setConnectTimeout(1000);
                     c.setReadTimeout(1000);
                     c.setDoOutput(true);
-                    c.getOutputStream().write(datos(nombre).toString().getBytes("UTF-8"));
+                    c.getOutputStream().write(cuerpo);
                     c.getInputStream().close();
                     SystemClock.sleep(50);
                 } catch (Exception e) {
@@ -458,9 +461,14 @@ public class MainActivity extends ComponentActivity {
     private JSONObject datos(String nombre) throws Exception {
         JSONObject j = new JSONObject().put("id", id).put("nombre", nombre);
         if (capa.esperando) return j;
-        j.put("vr", true).put("hy", cabeza[0]).put("hp", cabeza[1]);
-        if (!presionado[1]) j.put("x", stick[1][0]).put("y", -stick[1][1]);
-        if (!presionado[0] && capa.menu < 0) j.put("lx", stick[0][0]);
+        float hy = cabeza[0];
+        if (calPrevia != calibracion) { base = hy; calPrevia = calibracion; }
+        float rel = ((hy - base) % 360 + 540) % 360 - 180;
+        if (Math.abs(rel) > 90) { base = hy; rel = 0; }
+        capa.frente = rel;
+        j.put("vr", true).put("hy", hy).put("hp", cabeza[1] - inclinacion0).put("cal", calibracion);
+        if (!presionado[0] && capa.menu < 0) j.put("x", stick[0][0]).put("y", -stick[0][1]);
+        if (!presionado[1]) j.put("lx", stick[1][0]);
         j.put("next", teclas.contains(547) || teclas.contains(545));
         j.put("prev", teclas.contains(546) || teclas.contains(544));
         j.put("use", capa.menu < 0 && teclas.contains(305));
@@ -486,7 +494,11 @@ public class MainActivity extends ComponentActivity {
         final Muestra[] muestras = new Muestra[2];
         final int[] pose = new int[2];
         volatile boolean esperando = true, listos;
-        final String[] opciones = {"Modo VR sí/no", "Cámara sí/no", "Juntar ojos", "Separar ojos", "Rastreo: manos", "Cerrar"};
+        // sectores desde arriba en sentido horario (-1 = vacío)
+        static final int[] RUEDA = {1, 5, 2, 6, 4, 0, 3, -1};
+        boolean[] rueda;
+        volatile float frente; // grados entre la mirada y el cuerpo
+        final String[] opciones = {"Modo VR sí/no", "Cámara sí/no", "Juntar ojos", "Separar ojos", "Rastreo: manos", "Recalibrar cabeza", "Cerrar"};
         int menu = -1, sel;
         boolean vr = true, camara = true;
         float separacion;
@@ -593,7 +605,32 @@ public class MainActivity extends ComponentActivity {
                 c.drawText(nombres[pose[l]], cx, base + t * 1.1f, p);
             }
 
+            // Flecha: hacia dónde está el frente del bot (arriba = donde miras)
+            float fy = y0 + h - t * 8;
+            p.setColor(0x99000000);
+            c.drawCircle(x0 + w / 2, fy, t * 1.7f, p);
+            c.save();
+            c.translate(x0 + w / 2, fy);
+            c.rotate(frente);
+            c.scale(t, t);
+            android.graphics.Path flecha = new android.graphics.Path();
+            flecha.moveTo(0, -1.5f);
+            flecha.lineTo(1, 0);
+            flecha.lineTo(0.35f, 0);
+            flecha.lineTo(0.35f, 1.3f);
+            flecha.lineTo(-0.35f, 1.3f);
+            flecha.lineTo(-0.35f, 0);
+            flecha.lineTo(-1, 0);
+            flecha.close();
+            p.setColor(0xff69f0ae);
+            c.drawPath(flecha, p);
+            c.restore();
+            p.setColor(Color.WHITE);
+            c.drawText("frente", x0 + w / 2, fy + t * 2.8f, p);
+
             if (menu >= 0) menu3d(c, menu, x0, y0, w, h, s);
+            for (int l = 0; l < 2; l++)
+                if (rueda[l]) rueda(c, l, x0, y0, w, h);
 
             p.setColor(Color.WHITE);
             c.drawText(estado + " | " + boton, x0 + w / 2, y0 + t * 1.3f, p);
@@ -677,6 +714,27 @@ public class MainActivity extends ComponentActivity {
                 c.drawLine(punta[0], punta[1], cursor[0], cursor[1], p);
                 c.drawCircle(cursor[0], cursor[1], 12, p);
             }
+            p.setTextSize(w / 32);
+        }
+
+        private void rueda(Canvas c, int l, float x0, float y0, float w, float h) {
+            float radio = w * 0.17f;
+            float cx = Math.max(x0 + radio, Math.min(x0 + w - radio, x0 + ancla[l][0] * w));
+            float cy = Math.max(y0 + radio, Math.min(y0 + h - radio, y0 + ancla[l][1] * h));
+            p.setColor(0xcc1c2430);
+            c.drawCircle(cx, cy, radio, p);
+            p.setTextSize(w / 42);
+            for (int i = 0; i < 8; i++) {
+                if (RUEDA[i] < 0) continue;
+                double a = i * Math.PI / 4;
+                float px = cx + (l == 0 ? -1 : 1) * (float) Math.sin(a) * radio * 0.68f;
+                float py = cy - (float) Math.cos(a) * radio * 0.68f;
+                p.setColor(pose[l] == RUEDA[i] ? 0xff3d6fd1 : 0xff39414f);
+                c.drawCircle(px, py, radio * 0.25f, p);
+                p.setColor(Color.WHITE);
+                c.drawText(nombres[RUEDA[i]].replace("pulgar arriba", "pulgar"), px, py + w / 130, p);
+            }
+            c.drawText(l == 0 ? "Izquierda" : "Derecha", cx, cy + w / 130, p);
             p.setTextSize(w / 32);
         }
 
