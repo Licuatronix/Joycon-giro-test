@@ -1,6 +1,17 @@
 package gmodroid.manos;
 
 import android.Manifest;
+import android.app.AlertDialog;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.*;
@@ -71,6 +82,22 @@ public class MainActivity extends ComponentActivity {
         previa.setScaleType(PreviewView.ScaleType.FIT_CENTER);
         previa.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
         capa = new Capa(this);
+        capa.setOnTouchListener((v, ev) -> {
+            if (capa.esperando && ev.getX() < 300 && ev.getY() > v.getHeight() - 150) finish();
+            return true;
+        });
+        pedirDatos();
+        SensorManager sm = getSystemService(SensorManager.class);
+        sm.registerListener(new SensorEventListener() {
+            public void onSensorChanged(SensorEvent ev) {
+                float[] r = new float[9];
+                SensorManager.getRotationMatrixFromVector(r, ev.values);
+                // hacia dónde mira la cámara trasera
+                cabeza[0] = (float) -Math.toDegrees(Math.atan2(-r[2], -r[5]));
+                cabeza[1] = (float) Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, -r[8]))));
+            }
+            public void onAccuracyChanged(Sensor x, int a) {}
+        }, sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR), SensorManager.SENSOR_DELAY_GAME);
         FrameLayout raiz = new FrameLayout(this);
         raiz.addView(previa, new FrameLayout.LayoutParams(640, 480)); // queda tapada por la capa
         capa.previa = previa;
@@ -298,6 +325,11 @@ public class MainActivity extends ComponentActivity {
         int k = e.getKeyCode(), sc = e.getScanCode();
         boolean abajo = e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0;
         capa.boton = KeyEvent.keyCodeToString(k) + " (" + sc + ")";
+        if (e.getAction() == KeyEvent.ACTION_UP) teclas.remove(sc); else teclas.add(sc);
+        if (capa.esperando) {
+            if (sc == 305 && abajo && joycons()) { capa.esperando = false; teclas.clear(); }
+            return true;
+        }
         // Botón de captura del Joy-Con izquierdo
         boolean esMenu = sc == 309 || (l == 0 && k == KeyEvent.KEYCODE_BUTTON_MODE);
         boolean gatillo = k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1 || sc == 310 || sc == 311;
@@ -374,6 +406,77 @@ public class MainActivity extends ComponentActivity {
         elegido[l] = true;
     }
 
+    private final java.util.Set<Integer> teclas = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final float[] cabeza = new float[2];
+    private final String id = "j" + Long.toString((long) (Math.random() * 1e9), 36);
+
+    private boolean joycons() {
+        boolean[] hay = new boolean[2];
+        for (int d : InputDevice.getDeviceIds()) {
+            int l = ladoMando(InputDevice.getDevice(d));
+            if (l >= 0) hay[l] = true;
+        }
+        return hay[0] && hay[1];
+    }
+
+    private void pedirDatos() {
+        LinearLayout caja = new LinearLayout(this);
+        caja.setOrientation(LinearLayout.VERTICAL);
+        EditText ip = new EditText(this), nombre = new EditText(this);
+        ip.setHint("IP de la PC, ej. 192.168.1.5");
+        nombre.setHint("Tu nombre");
+        caja.addView(ip);
+        caja.addView(nombre);
+        new AlertDialog.Builder(this).setView(caja).setCancelable(false)
+                .setPositiveButton("Jugar en VR", (d, w) -> {
+                    String n = nombre.getText().toString().trim();
+                    conectar(ip.getText().toString().trim(), n.substring(0, Math.min(15, n.length())) + " (vr)");
+                }).show();
+    }
+
+    private void conectar(String ip, String nombre) {
+        new Thread(() -> {
+            while (!isDestroyed()) {
+                capa.listos = joycons();
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL("http://" + ip + ":8080/control").openConnection();
+                    c.setConnectTimeout(1000);
+                    c.setReadTimeout(1000);
+                    c.setDoOutput(true);
+                    c.getOutputStream().write(datos(nombre).toString().getBytes("UTF-8"));
+                    c.getInputStream().close();
+                    SystemClock.sleep(50);
+                } catch (Exception e) {
+                    capa.estado = "Sin conexión con el servidor";
+                    SystemClock.sleep(500);
+                }
+            }
+        }).start();
+    }
+
+    // Reparto de botones. Con el stick presionado no actúan L, R, ZL, ZR ni ese stick
+    private JSONObject datos(String nombre) throws Exception {
+        JSONObject j = new JSONObject().put("id", id).put("nombre", nombre);
+        if (capa.esperando) return j;
+        j.put("vr", true).put("hy", cabeza[0]).put("hp", cabeza[1]);
+        if (!presionado[1]) j.put("x", stick[1][0]).put("y", -stick[1][1]);
+        if (!presionado[0] && capa.menu < 0) j.put("lx", stick[0][0]);
+        j.put("next", teclas.contains(547) || teclas.contains(545));
+        j.put("prev", teclas.contains(546) || teclas.contains(544));
+        j.put("use", capa.menu < 0 && teclas.contains(305));
+        j.put("jump", teclas.contains(304)).put("light", teclas.contains(307)).put("reload", teclas.contains(308));
+        if (!presionado[0] && !presionado[1]) {
+            j.put("last", teclas.contains(310)).put("crouch", teclas.contains(311));
+            j.put("attack", teclas.contains(312)).put("attack2", teclas.contains(313));
+        }
+        for (int l = 0; l < 2; l++) {
+            Muestra m = capa.muestras[l];
+            if (m != null && SystemClock.uptimeMillis() - m.t < 400)
+                j.put(l == 0 ? "mi" : "md", new JSONArray().put(m.x).put(m.y).put(m.cm));
+        }
+        return j;
+    }
+
     private static double dist(List<NormalizedLandmark> m, int a, int b, int w, int h) {
         return Math.hypot((m.get(a).x() - m.get(b).x()) * w, (m.get(a).y() - m.get(b).y()) * h);
     }
@@ -382,6 +485,7 @@ public class MainActivity extends ComponentActivity {
     static class Capa extends View {
         final Muestra[] muestras = new Muestra[2];
         final int[] pose = new int[2];
+        volatile boolean esperando = true, listos;
         final String[] opciones = {"Modo VR sí/no", "Cámara sí/no", "Juntar ojos", "Separar ojos", "Rastreo: manos", "Cerrar"};
         int menu = -1, sel;
         boolean vr = true, camara = true;
@@ -430,6 +534,18 @@ public class MainActivity extends ComponentActivity {
             }
             c.drawColor(Color.BLACK);
             apuntado = -1;
+            if (esperando) {
+                p.setColor(Color.WHITE);
+                p.setTextAlign(Paint.Align.CENTER);
+                p.setTextSize(64);
+                c.drawText("Iniciando modo VR...", getWidth() / 2f, getHeight() / 2f - 50, p);
+                p.setTextSize(38);
+                c.drawText(listos ? "Joy-Cons detectados, oprime A para continuar" : "Buscando Joy-Cons",
+                        getWidth() / 2f, getHeight() / 2f + 30, p);
+                c.drawText("< Atrás", 110, getHeight() - 40, p);
+                postInvalidateOnAnimation();
+                return;
+            }
             if (vr) {
                 float mitad = getWidth() / 2f;
                 for (int i = 0; i < 2; i++) {
