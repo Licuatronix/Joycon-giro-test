@@ -6,6 +6,7 @@
 #include <malloc.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <string.h>
 
 static u8 jpg[1<<18];
 static int s;
