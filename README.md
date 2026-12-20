@@ -1,6 +1,6 @@
-# OOT-BRIDGE-NSP v0.1 — build con GitHub Actions
+# OOT-BRIDGE-NSP v0.2 — build con GitHub Actions
 
-Fork de Ounce2NX con title **nuevo** `0100b21d60000000` ("OoT Bridge") y
+Fork **arthur-moebios/Ounce2NX** (commit local `4f88c72`, 2026-12-18, con perfil Zelda/oot-test; NO el Ounce base 0.1.5 que falla `sdk: 58 instruction(s) the rewriter cannot translate`) con title **nuevo** `0100b21d60000000` ("OoT Bridge") y
 bridge UDP dentro del runtime. No reemplaza el title oficial
 `01003b3f305ea000`, no lleva exefs/romfs del juego y usa la misma carpeta
 de juego que ya tienes en la SD (`switch/ounce2nx/games/<tu carpeta>/`),
@@ -52,7 +52,7 @@ Este repo ya trae todo listo para empaquetar. Lo único que falta es tu
    cd oot-bridge-nsp
    git init -b main
    git add -A
-   git commit -m "OOT-BRIDGE-NSP v0.1"
+   git commit -m "OOT-BRIDGE-NSP v0.2 fork"
    git remote add origin https://github.com/<tu-usuario>/<tu-repo>.git
    git push -u origin main
    ```
@@ -64,10 +64,10 @@ Este repo ya trae todo listo para empaquetar. Lo único que falta es tu
    - (Alternativa si el pegado se rompe: secret `PROD_KEYS_B64` con el
      archivo codificado en base64 en una sola línea.)
 4. **Corre el workflow**: pestaña `Actions` → si pide habilitar workflows,
-   habilita → `Build OOT-BRIDGE-NSP v0.1` → `Run workflow`.
+   habilita → `Build OOT-BRIDGE-NSP v0.2` → `Run workflow`.
 5. **Descarga el artefacto**: al terminar en verde, entra a la corrida y
-   baja el artefacto `OOT-BRIDGE-NSP-v0.1` (zip con
-   `OOT-BRIDGE-NSP-v0.1.nsp` + su `.md5`). Dura 1 día.
+   baja el artefacto `OOT-BRIDGE-NSP-v0.2` (zip con
+   `OOT-BRIDGE-NSP-v0.2.nsp` + su `.md5`). Dura 1 día.
 6. **Borra el secret** (`Settings` → `Secrets and variables` → `Actions`
    → papelera en `PROD_KEYS`) y, si quieres, el repo entero.
 
@@ -77,14 +77,14 @@ prod.keys", pegaste otra cosa o el archivo quedó truncado.
 
 ## Instalación en la Switch
 
-1. Instala `OOT-BRIDGE-NSP-v0.1.nsp` con DBI/Tinfoil. Aparece el title
+1. Instala `OOT-BRIDGE-NSP-v0.2.nsp` con DBI/Tinfoil. Aparece el title
    nuevo "OoT Bridge" junto al oficial; el oficial no se reemplaza.
 2. Copia `oot-bridge/config.txt` a `sd:/oot-bridge/config.txt` y pon la
    IP que muestra el receptor Android (puerto 31417). La IP que trae el
    archivo es de una corrida anterior, cámbiala por la tuya.
 3. Instala `receptor-oot-v0.2.apk` en el A14, misma Wi-Fi, ábrelo.
 4. Abre "OoT Bridge", carga/crea partida y camina. El receptor debe
-   mostrar `OOT-BRIDGE-NSP v0.1`, `link_valid=1` y la posición moviéndose.
+   mostrar `OOT-BRIDGE-NSP v0.2`, `link_valid=1` y la posición moviéndose.
 5. Log: `sd:/oot-bridge/log.txt`.
 
 **Save:** title distinto = save distinto. El nuevo arranca con save vacío
@@ -97,8 +97,11 @@ arranque del nuevo (para que cree su save), copia el save con JKSV/DBI de
 - Paquetes `link_valid=1` con posición que se mueve = ruta ganadora:
   bridge sin subsdk, sin contents, sin SaltyNX.
 - Paquetes `link_valid=0` en gameplay = UDP ok, offsets/ruta de Link mal.
-- No arranca o rinde peor que tu base modificada = el runtime stock 0.1.5
-  no iguala tu base (PACGA/zram/fourth_core); el oficial queda intacto.
+- No arranca con el mismo error sdk/rewriter = esta base fork tampoco
+  calza con tu carpeta; pasa foto/log. Si arranca pero rinde distinto,
+  es el commit del fork vs tu base modificada; el oficial queda intacto.
+  Tu `game.ini`/`settings.ini` de la SD no se tocan: el runtime nuevo
+  lee la misma carpeta `oot-test`.
 
 **Rollback:** borra el title `0100b21d60000000` y `sd:/oot-bridge/`. El
 oficial, su save y la carpeta de juego quedan como estaban.
@@ -108,7 +111,7 @@ oficial, su save y la carpeta de juego quedan como estaban.
 Con `hacbrewpack` instalado y tu `prod.keys` junto a esta carpeta:
 
 ```sh
-./pack-nsp.sh prod.keys
+bash pack-nsp.sh prod.keys
 # NSP resultante en nsp/
 ```
 
@@ -116,7 +119,7 @@ Con `hacbrewpack` instalado y tu `prod.keys` junto a esta carpeta:
 
 | Archivo | md5 |
 |---|---|
-| `exefs/main` | `2e336d2949a1472f46e3ea7e3f78c194` |
+| `exefs/main` | `1e17d3de1f999ea21ef336a4481fccd9` |
 | `exefs/main.npdm` | `c3e240bcd9ef75d8adf80f87b2b04d30` |
 | `control/control.nacp` | `124517b4fe627ae2180993a5af5243c0` |
 | `receptor-oot-v0.2.apk` | `223451610855f2ea6533d91e9c1fc14d` |
