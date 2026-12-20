@@ -1,0 +1,89 @@
+name: Build OOT-BRIDGE-NSP v0.1
+
+# Solo manual. Nunca pull_request: un PR/fork no debe tocar el secret.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-nsp
+  cancel-in-progress: false
+
+jobs:
+  build-nsp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Escribir prod.keys desde el secret (sin imprimirla)
+        env:
+          PROD_KEYS: ${{ secrets.PROD_KEYS }}
+          PROD_KEYS_B64: ${{ secrets.PROD_KEYS_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ -n "${PROD_KEYS_B64:-}" ]; then
+            printf '%s' "$PROD_KEYS_B64" | base64 -d > "$RUNNER_TEMP/prod.keys"
+          elif [ -n "${PROD_KEYS:-}" ]; then
+            printf '%s\n' "$PROD_KEYS" > "$RUNNER_TEMP/prod.keys"
+          else
+            echo "::error::Falta el secret PROD_KEYS (o PROD_KEYS_B64). Crealo en Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          chmod 600 "$RUNNER_TEMP/prod.keys"
+          # Validacion de forma sin mostrar contenido.
+          if ! grep -Eq '^[[:space:]]*master_key(_[0-9a-fA-F]+)?[[:space:]]*=' "$RUNNER_TEMP/prod.keys"; then
+            echo "::error::El secret no parece un prod.keys (no se encontro master_key). Revisa que pegaste el archivo completo."
+            exit 1
+          fi
+          echo "prod.keys presente ($(wc -l < "$RUNNER_TEMP/prod.keys") lineas, contenido no mostrado)."
+
+      - name: Compilar hacBrewPack (commit fijado)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/build-hacbrewpack.sh
+          test -x external/bin/hacbrewpack
+
+      - name: Empaquetar NSP title 0100b21d60000000
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist tmp nca backup
+          ./external/bin/hacbrewpack -k "$RUNNER_TEMP/prod.keys" \
+            --titleid 0100b21d60000000 \
+            --exefsdir exefs --controldir control --noromfs --nologo \
+            --nspdir dist --tempdir tmp --ncadir nca --backupdir backup
+          shopt -s nullglob
+          nsps=(dist/*.nsp)
+          if [ "${#nsps[@]}" -ne 1 ]; then
+            echo "::error::Se esperaba 1 NSP en dist/, hay ${#nsps[@]}."
+            ls -la dist/ || true
+            exit 1
+          fi
+          cp "${nsps[0]}" dist/OOT-BRIDGE-NSP-v0.1.nsp
+          (cd dist && md5sum OOT-BRIDGE-NSP-v0.1.nsp > OOT-BRIDGE-NSP-v0.1.nsp.md5)
+          ls -lh dist/
+          cat dist/OOT-BRIDGE-NSP-v0.1.nsp.md5
+
+      - name: Subir artefacto NSP
+        uses: actions/upload-artifact@v4
+        with:
+          name: OOT-BRIDGE-NSP-v0.1
+          path: |
+            dist/OOT-BRIDGE-NSP-v0.1.nsp
+            dist/OOT-BRIDGE-NSP-v0.1.nsp.md5
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Borrar prod.keys del runner
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/prod.keys"
+          rm -rf tmp nca backup
