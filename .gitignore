@@ -1,0 +1,10 @@
+# Nunca subir keys ni resultados de empaque
+prod.keys
+*.keys
+*.nsp
+nsp/
+dist/
+tmp/
+nca/
+backup/
+external/
