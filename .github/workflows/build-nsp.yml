@@ -47,7 +47,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./scripts/build-hacbrewpack.sh
+          bash scripts/build-hacbrewpack.sh
+          chmod +x external/bin/hacbrewpack
           test -x external/bin/hacbrewpack
 
       - name: Empaquetar NSP title 0100b21d60000000
