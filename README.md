@@ -1,4 +1,6 @@
-# OOT-BRIDGE-NSP v0.3 — build con GitHub Actions
+# OOT-BRIDGE-NSP v0.4 — build con GitHub Actions
+
+v0.4: bridge SIN hilo propio (tick en supervisor existente). v0.3 llenaba el cupo 96/96 hilos y el juego crasheaba en present 128.
 
 Fork **arthur-moebios/Ounce2NX** (commit local `4f88c72`, 2026-12-18, con perfil Zelda/oot-test; NO el Ounce base 0.1.5 que falla `sdk: 58 instruction(s) the rewriter cannot translate`) con title **nuevo** `0100b21d60000000` ("OoT Bridge") y
 bridge UDP dentro del runtime. No reemplaza el title oficial
@@ -40,7 +42,7 @@ Este repo ya trae todo listo para empaquetar. Lo único que falta es tu
    oot-bridge/config.txt
    scripts/build-hacbrewpack.sh
    pack-nsp.sh
-   receptor-oot-v0.3.apk
+   receptor-oot-v0.2.apk
    README.md
    ```
 
@@ -52,7 +54,7 @@ Este repo ya trae todo listo para empaquetar. Lo único que falta es tu
    cd oot-bridge-nsp
    git init -b main
    git add -A
-   git commit -m "OOT-BRIDGE-NSP v0.3 fork"
+   git commit -m "OOT-BRIDGE-NSP v0.4 fork"
    git remote add origin https://github.com/<tu-usuario>/<tu-repo>.git
    git push -u origin main
    ```
@@ -64,10 +66,10 @@ Este repo ya trae todo listo para empaquetar. Lo único que falta es tu
    - (Alternativa si el pegado se rompe: secret `PROD_KEYS_B64` con el
      archivo codificado en base64 en una sola línea.)
 4. **Corre el workflow**: pestaña `Actions` → si pide habilitar workflows,
-   habilita → `Build OOT-BRIDGE-NSP v0.3` → `Run workflow`.
+   habilita → `Build OOT-BRIDGE-NSP v0.4` → `Run workflow`.
 5. **Descarga el artefacto**: al terminar en verde, entra a la corrida y
-   baja el artefacto `OOT-BRIDGE-NSP-v0.3` (zip con
-   `OOT-BRIDGE-NSP-v0.3.nsp` + su `.md5`). Dura 1 día.
+   baja el artefacto `OOT-BRIDGE-NSP-v0.4` (zip con
+   `OOT-BRIDGE-NSP-v0.4.nsp` + su `.md5`). Dura 1 día.
 6. **Borra el secret** (`Settings` → `Secrets and variables` → `Actions`
    → papelera en `PROD_KEYS`) y, si quieres, el repo entero.
 
@@ -77,14 +79,14 @@ prod.keys", pegaste otra cosa o el archivo quedó truncado.
 
 ## Instalación en la Switch
 
-1. Instala `OOT-BRIDGE-NSP-v0.3.nsp` con DBI/Tinfoil. Aparece el title
+1. Instala `OOT-BRIDGE-NSP-v0.4.nsp` con DBI/Tinfoil. Aparece el title
    nuevo "OoT Bridge" junto al oficial; el oficial no se reemplaza.
 2. Copia `oot-bridge/config.txt` a `sd:/oot-bridge/config.txt` y pon la
    IP que muestra el receptor Android (puerto 31417). La IP que trae el
    archivo es de una corrida anterior, cámbiala por la tuya.
-3. Instala `receptor-oot-v0.3.apk` en el A14, misma Wi-Fi, ábrelo.
+3. Instala `receptor-oot-v0.2.apk` en el A14, misma Wi-Fi, ábrelo.
 4. Abre "OoT Bridge", carga/crea partida y camina. El receptor debe
-   mostrar `OOT-BRIDGE-NSP v0.3`, `link_valid=1` y la posición moviéndose.
+   mostrar `OOT-BRIDGE-NSP v0.4`, `link_valid=1` y la posición moviéndose.
 5. Log: `sd:/oot-bridge/log.txt`.
 
 **Save:** title distinto = save distinto. El nuevo arranca con save vacío
@@ -122,7 +124,7 @@ bash pack-nsp.sh prod.keys
 | `exefs/main` | `1e17d3de1f999ea21ef336a4481fccd9` |
 | `exefs/main.npdm` | `c3e240bcd9ef75d8adf80f87b2b04d30` |
 | `control/control.nacp` | `124517b4fe627ae2180993a5af5243c0` |
-| `receptor-oot-v0.3.apk` | `223451610855f2ea6533d91e9c1fc14d` |
+| `receptor-oot-v0.2.apk` | `223451610855f2ea6533d91e9c1fc14d` |
 
 `scripts/build-hacbrewpack.sh` es el script de Ounce2NX: compila
 hacBrewPack en un commit fijado contra Mbed TLS 2.16.12 con SHA-256
