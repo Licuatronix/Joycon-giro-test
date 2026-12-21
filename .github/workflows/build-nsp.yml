@@ -1,4 +1,4 @@
-name: Build OOT-BRIDGE-NSP v0.4
+name: Build OOT-BRIDGE-NSP v0.5
 
 # Solo manual. Nunca pull_request: un PR/fork no debe tocar el secret.
 on:
@@ -67,18 +67,18 @@ jobs:
             ls -la dist/ || true
             exit 1
           fi
-          cp "${nsps[0]}" dist/OOT-BRIDGE-NSP-v0.4.nsp
-          (cd dist && md5sum OOT-BRIDGE-NSP-v0.4.nsp > OOT-BRIDGE-NSP-v0.4.nsp.md5)
+          cp "${nsps[0]}" dist/OOT-BRIDGE-NSP-v0.5.nsp
+          (cd dist && md5sum OOT-BRIDGE-NSP-v0.5.nsp > OOT-BRIDGE-NSP-v0.5.nsp.md5)
           ls -lh dist/
-          cat dist/OOT-BRIDGE-NSP-v0.4.nsp.md5
+          cat dist/OOT-BRIDGE-NSP-v0.5.nsp.md5
 
       - name: Subir artefacto NSP
         uses: actions/upload-artifact@v4
         with:
-          name: OOT-BRIDGE-NSP-v0.4
+          name: OOT-BRIDGE-NSP-v0.5
           path: |
-            dist/OOT-BRIDGE-NSP-v0.4.nsp
-            dist/OOT-BRIDGE-NSP-v0.4.nsp.md5
+            dist/OOT-BRIDGE-NSP-v0.5.nsp
+            dist/OOT-BRIDGE-NSP-v0.5.nsp.md5
           if-no-files-found: error
           retention-days: 1
 
