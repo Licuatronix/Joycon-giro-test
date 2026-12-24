@@ -14,6 +14,16 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# v0.7-clean: exefs viaja en base64 (conector GitHub solo texto y sin permiso
+# workflows). Decodificar sobre exefs/ antes de empaquetar, con md5 fijado.
+if [ -f "$ROOT/exefs/main.b64" ]; then
+    base64 -d "$ROOT/exefs/main.b64" > "$ROOT/exefs/main"
+    base64 -d "$ROOT/exefs/main.npdm.b64" > "$ROOT/exefs/main.npdm"
+    echo "04b1f52aa43e321671ce559627d1228c  $ROOT/exefs/main" | md5sum -c -
+    echo "b18598803fb376e7c71d2559fc1a9117  $ROOT/exefs/main.npdm" | md5sum -c -
+    echo "exefs v0.7-clean decodificado y verificado"
+fi
+
 SRC="$ROOT/external/hacBrewPack-src"
 BIN="$ROOT/external/bin/hacbrewpack"
 # A fixed commit: a release ships this binary with the source of exactly
