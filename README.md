@@ -1,13 +1,24 @@
-# OOT-BRIDGE-NSP v0.9
+# OOT-GONDOG74 v1.0-clean
 
-Ounce fork OoT EVT220 recompilado, title aparte 0100b21d60000000, misma carpeta oot-test, oficial intacto. Bridge UDP sobre la base v0.7-clean validada en hardware.
+Oot-GonDog prueba74 (sthifen/gonplop, commit 03192ae) recompilado,
+title aparte 0100b21d60000000, misma carpeta oot-test, oficial intacto.
+Sin bridge: primero validar base en hardware, recien despues bridge.
 
-Telltale log: `OOT-BRIDGE-NSP v0.9 bridge UDP`.
+Telltale log: `OOT-GONDOG74 v1.0-clean sin bridge`.
 
-Reglas del bridge (causas v0.3-v0.5): sin hilo propio, sin trabajo bloqueante en el supervisor, tick de present en GAME_THREAD_OBJS con -mgeneral-regs-only y sin FP/newlib (mailbox de bits crudos), envío UDP no bloqueante desde el supervisor a 2 Hz.
+Antes de abrir el title, copiar a `sdmc:/switch/ounce2nx/games/oot-test/`:
+- `gondog74/game-gondog74.ini`
+- `gondog74/settings-gondog74.ini`
 
-Config antes de abrir el title: `sdmc:/oot-bridge/config.txt` con una línea `IP:PUERTO` del receptor. Sin config válida el bridge queda apagado y el juego arranca igual.
+Son los ini de prueba74 con nombre propio: el title aparte los lee a
+ellos y no toca game.ini/settings.ini de la instalacion oficial.
+NSP e ini van juntos (el arreglo GPU follaje esta en el NSP, texheap:768
+y grassden en el game-gondog74.ini).
 
-Empaquetado: secret PROD_KEYS, Actions > Build OOT-BRIDGE-NSP (workflow existente) > Run workflow. El nombre del workflow/artefacto puede seguir diciendo v0.6-clean; el exefs lleva v0.9.
+Empaquetado: secret PROD_KEYS, Actions > workflow existente > Run
+workflow. El nombre del workflow/artefacto puede seguir diciendo
+v0.6-clean; el exefs lleva v1.0-clean GonDog74.
 
-Prueba: instalar NSP, abrir title nuevo con config puesta, cargar juego. Esperado: arranca igual que v0.7-clean y el receptor recibe UDP JSON 2 Hz con link_valid/pos/fwd/state/hp. Si crash/freeze, log sdmc:/switch/ounce2nx/logs/last.log antes de relanzar.
+Prueba: instalar NSP, ini copiados, abrir title nuevo, cargar juego,
+entrar a zona con follaje. Si crash/freeze, copiar
+sdmc:/switch/ounce2nx/games/oot-test/logs/last.log antes de relanzar.
