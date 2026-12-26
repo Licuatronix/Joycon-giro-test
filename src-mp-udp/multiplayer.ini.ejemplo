@@ -1,0 +1,9 @@
+; Multiplayer minimo GonDog74 v1.3-mp
+; Copiar como multiplayer.ini junto al juego:
+;   sdmc:/switch/ounce2nx/games/oot-test/multiplayer.ini
+; Sin este archivo, o con enabled = 0, el comportamiento es v1.2
+; identico (sin socket, sin escaneo).
+enabled = 1
+; IP del PC que corre receptor_mp.py (misma red Wi-Fi que la Switch)
+ip = 192.168.1.50
+port = 31417
