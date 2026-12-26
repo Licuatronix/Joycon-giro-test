@@ -1,0 +1,52 @@
+OOT GonDog v1.6-rstb2 - mods romfs con rsizetable crecida (arreglo completo)
+============================================================================
+
+POR QUE v1.5 NO FUNCIONABA
+--------------------------
+El pase que crece la tabla de tamanos nunca se ejecutaba: buscaba el
+sufijo ".rsizetable.zs" comparando 13 caracteres, pero el sufijo tiene
+14. La tabla nunca se encontraba y ningun mod sin tabla propia cargaba
+(Saria invisible / variante del objeto, negro con todas las partes).
+Razor Sword funcionaba porque trae su propia tabla.
+
+QUE ARREGLA v1.6
+----------------
+- Sufijo -14: la tabla real se encuentra (log "mods: rsizetable: table
+  in the image: System/Resource/ResourceSizeTable...").
+- Want proporcional con sobre-reserva: entrada = max(vieja+crecimiento,
+  margen escalado viejo*nuevo/original, nuevo + max(0x4000, nuevo/4)).
+  Los modelos .bfres llevan margen de runtime hasta ~su tamano; escalar
+  es lo que hace reservable un modelo duplicado.
+- Duplicados al maximo: la misma clave crecida dos veces nunca baja.
+- Claves sin .zs ni .mc: Model/X.bfres.mc.zs entra como Model/X.bfres.
+- Internos de .pack por tamano DESCOMPRIMIDO (no el comprimido del SARC).
+- Streaming sin FCS: un .zs sin tamano declarado se descomprime contando
+  en vez de saltar su entrada.
+- SARC dinamico, sin cap acumulado de packs ni de archivos internos.
+- Tablas de varios mods fusionadas al maximo por entrada sobre la de la
+  imagen, antes de crecer; log por cada entrada subida o anadida.
+- Sin mods, arranque igual que v1.4/prueba100. Todo fallo del pase cae a
+  servir los mods como estan, con log; nunca cuesta el arranque.
+
+COMPILADO EN BANCO
+------------------
+Base prueba100 (202297f) + mods romfs v1.2 + multiplayer UDP v1.3 + esto.
+Telltale: OOT-GONDOG74 v1.6-rstb2 base prueba100 mods romfs + rsizetable
++ multiplayer UDP
+exefs/main md5 0943c9f7e83d251e7a102bcf38f71610
+main.npdm md5 b18598803fb376e7c71d2559fc1a9117 (igual que v1.0-clean)
+Test host sintetico Saria-like: tests/test_rstb_mods.py OK (busqueda de
+tabla real, .mc.zs, duplicados maximo, want proporcional, merge de
+tablas, SARC con puntero a datos; ASan/UBSan).
+NSP por GitHub Actions -> Run workflow manual, como siempre.
+
+GATE HARDWARE
+-------------
+1. Instalar el NSP v1.6, mismo ini y misma carpeta oot-test.
+2. Solo Adult Saria, TODAS las partes: log telltale v1.6-rstb2, linea
+   "table in the image" y lineas "mods: rsizetable:" con entradas
+   subidas; en el juego Saria adulta en vez de Link, sin negro al cargar
+   el save. Cerrar sin negro.
+3. Razor Sword sigue funcionando; sin mods = v1.4/prueba100.
+Mandar el log de la corrida 2.
+Rollback: reinstalar el NSP v1.4; los mods no se tocan.
