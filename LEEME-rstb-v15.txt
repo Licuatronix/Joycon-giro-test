@@ -1,0 +1,56 @@
+OOT GonDog v1.5-rstb - mods romfs con tabla de tamanos (rsizetable) crecida
+============================================================================
+
+CAUSA DE LOS MODS QUE NO FUNCIONABAN
+-----------------------------------
+La capa de mods ya servia archivos de cualquier tamano, pero el juego
+reserva memoria para cada recurso segun su tabla de tamanos
+(System/Resource/ResourceSizeTable.*.rsizetable.zs). Si un archivo del mod
+descomprime mas grande que lo registrado (y nuestra imagen ademas trae la
+tabla bajada por la dieta de texturas/modelos), el juego reserva de menos
+y el mod no carga. Por eso Razor Sword funcionaba: trae su propia tabla
+("RSTB configured for 1.1.1"). Adult Saria no trae tabla y reemplaza a
+Link con modelos mucho mas grandes: no funcionaba.
+
+QUE HACE v1.5
+-------------
+Al indexar los mods, el launcher crece la tabla el solo:
+- Cada archivo de mod que descomprime mas grande que el de la imagen sube
+  su entrada en lo que crecio (se mantiene el margen del juego).
+- Los archivos dentro de un .pack.zs del mod tambien: se abre el pack
+  (con los diccionarios de Pack/ZsDic.pack.zs) y cada archivo interno que
+  crecio sube su entrada. Archivo nuevo sin entrada: se le crea una.
+- Si un mod ya trae su tabla (Razor Sword, semilla randomizer), esa es la
+  base y encima se suma el crecimiento de los demas mods.
+- La tabla crecida se sirve desde RAM como un archivo mas del overlay.
+  La imagen original no se toca. Sin mods, arranque igual que v1.4.
+- Si algo de esto falla, log "mods: rsizetable: ..." y los mods se sirven
+  como en v1.4 (nunca cuesta el arranque).
+
+Log esperado con un mod grande: lineas "mods: rsizetable: <ruta> entry
+0x... -> 0x... bytes" y el resumen "mods: rsizetable: ... grown for the
+mods and served from RAM (N entries raised, M added, ...)".
+
+COMPILADO EN BANCO
+------------------
+Base prueba100 (202297f) + mods romfs v1.2 + multiplayer UDP v1.3 + esto.
+Telltale: OOT-GONDOG74 v1.5-rstb base prueba100 mods romfs + rsizetable
++ multiplayer UDP
+exefs/main md5 0c34f219c6e943fc3eb651cb35bfe940
+main.npdm md5 b18598803fb376e7c71d2559fc1a9117 (igual que v1.0-clean)
+Test host sintetico: tests/test_rstb_mods.py (tabla sintetica crecida,
+frame .zs guardado y releido con el zstd vendorizado, listado SARC).
+NSP por GitHub Actions -> Run workflow manual, como siempre.
+
+GATE HARDWARE (discrimina la causa)
+----------------------------------
+1. Instalar el NSP v1.5, mismo ini y misma carpeta oot-test.
+2. Solo Adult Saria activado (el que no funcionaba): log con telltale
+   v1.5-rstb y lineas mods: rsizetable con entradas subidas; en el juego,
+   Saria adulta en vez de Link (nino y adulto). Cerrar sin negro.
+3. Razor Sword sigue funcionando (su tabla es la base, no se rompe).
+4. Sin mods: igual que v1.4/prueba100.
+Mandar el log de la corrida 2. Si Saria sigue sin salir, el log dice si
+la tabla crecio o si algun pack quedo fuera ("cannot be opened here" /
+"left out of the pack pass") y por ahi se sigue.
+Rollback: reinstalar el NSP v1.4; los mods no se tocan.
