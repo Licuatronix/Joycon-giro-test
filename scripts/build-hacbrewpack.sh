@@ -14,14 +14,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# v1.2-mods GonDog74: exefs viaja en base64 (conector GitHub solo texto y sin permiso
+# v1.4-sync GonDog base prueba100 + mods romfs + multiplayer UDP: exefs viaja en base64 (conector GitHub solo texto y sin permiso
 # workflows). Decodificar sobre exefs/ antes de empaquetar, con md5 fijado.
 if [ -f "$ROOT/exefs/main.b64" ]; then
     base64 -d "$ROOT/exefs/main.b64" > "$ROOT/exefs/main"
     base64 -d "$ROOT/exefs/main.npdm.b64" > "$ROOT/exefs/main.npdm"
-    echo "0ae8b543a6e8f5c7741339a6063ef6ea  $ROOT/exefs/main" | md5sum -c -
+    echo "a00a5cdf1895c21c3aab32325ee467d9  $ROOT/exefs/main" | md5sum -c -
     echo "b18598803fb376e7c71d2559fc1a9117  $ROOT/exefs/main.npdm" | md5sum -c -
-    echo "exefs v1.2-mods decodificado y verificado"
+    echo "exefs v1.4-sync prueba100 decodificado y verificado"
 fi
 
 SRC="$ROOT/external/hacBrewPack-src"
