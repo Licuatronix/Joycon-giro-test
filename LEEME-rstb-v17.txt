@@ -1,0 +1,73 @@
+OOT GonDog v1.7 - rsizetable justa + ini compartidos con el original
+====================================================================
+
+POR QUE v1.6 SE QUEDABA CORTA
+-----------------------------
+Saria se veia, pero la tunica mod tardaba en cambiar y la tercera
+variante nunca entraba: el efecto va atado a la visual. Las texturas
+descomprimen 4.7 / 8.5 / 7.1 MB sobre entradas vanilla de
+0.2 / 3.2 / 0.5 MB, y v1.6 reservaba con sobre-reserva proporcional
+(margen vanilla escalado viejo*nuevo/original y nuevo + nuevo/4):
+~25.4 MB entre las tres para 20.3 MB de archivos. Pool de recursos
+agotado, tercera variante fuera. La tabla del autor de Razor Sword
+funciona con descomprimido + 280 bytes, sin escalar nada.
+
+QUE ARREGLA v1.7
+----------------
+1. Reserva justa RSTB por tipo, estilo autor, sin escalar el margen
+   vanilla, margen chico acotado:
+   - .bntx y .pack: descomprimido + 280 (como la tabla del autor).
+   - .bfres: descomprimido + margen vanilla absoluto (vieja-original),
+     acotado a 0x40000, minimo 280; modelo nuevo/desconocido +0x4000.
+   - resto: margen vanilla absoluto acotado a 0x4000, minimo 280;
+     archivo nuevo/desconocido +0x4000.
+   Nunca baja una entrada; archivo que no crecio deja la entrada.
+   Merge al maximo de tablas de mods y logs grow se mantienen, ahora
+   con old -> want y el tamano del archivo: "mods: rsizetable: X entry
+   0xOLD -> 0xWANT bytes (file 0xFILE)"; want-file es el margen.
+   Test sintetico con las 3 variantes: v1.6 reserva 25.375.000 bytes,
+   v1.7 reserva 20.300.840, ahorro 5.074.160.
+
+2. Ini compartidos con el original: ya NO se leen game-gondog74.ini ni
+   settings-gondog74.ini. Se lee game.ini/settings.ini del original,
+   prefiriendo games/oot/ y con fallback a games/oot-test/ (despues,
+   cualquier otra carpeta como antes). El title_id del original en
+   game.ini se acepta para este title aparte.
+   - No se escribe ningun ini: ninguna clave del original se pisa.
+   - Antes de que el arranque escriba en la carpeta compartida
+     (logs, menu.txt), cada ini deja una copia unica game.ini.bak /
+     settings.ini.bak al lado; si el .bak ya existe y difiere, no se
+     pisa. Todo queda en el log con las rutas exactas.
+   - Donde quedan mods/ y multiplayer.ini: en la carpeta elegida
+     (games/oot/mods y games/oot/multiplayer.ini si gano oot;
+     games/oot-test/... si gano oot-test). Si en la elegida no existen,
+     se sigue usando el layout anterior games/oot-test/mods y
+     games/oot-test/multiplayer.ini, con log. O sea: no hay que mover
+     nada para probar; para dejarlo limpio, moverlos a la carpeta que
+     diga el log ("ini compartidos: carpeta ...").
+
+COMPILADO EN BANCO
+------------------
+Base prueba100 (202297f) + mods romfs v1.2 + multiplayer UDP v1.3 +
+rsizetable v1.5/v1.6 + esto. Compilado devkitA64 en banco.
+Telltale: OOT-GONDOG74 v1.7 base prueba100 mods romfs + rsizetable
+justa + ini compartidos + multiplayer UDP
+exefs/main md5 2054b82934fe04f17bff881bf69470da
+main.npdm md5 b18598803fb376e7c71d2559fc1a9117 (igual que v1.0-clean)
+Test host sintetico: tests/test_rstb_mods.py OK (reserva justa por
+tipo con topes, suma 3 variantes v1.6 vs v1.7, duplicados al maximo,
+merge de tablas, SARC; ASan/UBSan).
+NSP por GitHub Actions -> Run workflow manual, como siempre.
+Sin keys ni archivos del juego en el repo; sin workflow nuevo.
+
+GATE HARDWARE
+-------------
+1. Instalar el NSP v1.7. No tocar ini ni mods para la primera corrida.
+2. Log: telltale v1.7, lineas "ini compartidos:" con carpeta y rutas
+   (oot si existe su game.ini, si no oot-test) y respaldos .bak.
+3. Tunica/variantes: las tres variantes entran y el cambio no tarda;
+   en el log, entradas .bntx con want = file + 280 aprox.
+4. Saria sigue, Razor Sword sigue, sin mods = upstream prueba100,
+   cerrar sin negro. Mandar el log de la corrida 2-3.
+Rollback: reinstalar el NSP v1.6 (vuelve a los ini gondog74, que no
+se tocaron); los mods no se tocan. Los .bak quedan como respaldo.
