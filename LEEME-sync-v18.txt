@@ -1,0 +1,59 @@
+OOT GonDog v1.8 - sync a prueba130 (upstream sthifen/Oot-GonDog)
+================================================================
+
+QUE ENTRA DE UPSTREAM (prueba100 -> prueba130, 21ca82e, GonDog 1.2.0)
+---------------------------------------------------------------------
+- Menu pergamino y modo dock con calidad propia (27-30 FPS en dock
+  segun su README).
+- Shaders rapidos con un comando en Windows/Linux (hacer_shaders.py).
+- OJO RELOJES: la 130 sube los relojes sola mientras juegas: CPU
+  1785 MHz, GPU 614 en la mano / 921 en dock. Mas bateria y calor.
+  Para quitarlo, borra cpu_mhz, gpu_mhz y gpu_mhz_docked de game.ini
+  (el compartido con el original: ojo, eso tambien afecta al original).
+- OJO SHADERS: hay que regenerarlos aunque los tuvieras de la 100;
+  el arreglo de la Caverna de los Dodongos va en los shaders.
+- Upstream ahora trae su propio sistema de mods .pack
+  (games/<game>/mods/<pack>.pack, opciones en game.ini).
+
+QUE SE CONSERVA NUESTRO (v1.2-v1.7, validado en hardware en v1.7)
+------------------------------------------------------------------
+- Mods romfs por carpeta: mods/<nombre>/romfs/<ruta>, cualquier
+  tamano, archivos nuevos, ultimo gana, carpeta con punto desactivada.
+- Rsizetable justa automatica (tunica tercera entra, Saria se ve).
+- Ini compartidos con el original: game.ini/settings.ini de games/oot/
+  con fallback oot-test/, sin escribirlos, .bak unico.
+- Multiplayer UDP minimo: posicion Link 10/s, multiplayer.ini.
+- Randomizer Goggles por carpeta mods sigue igual (sin IPS).
+
+SOLAPES RESUELTOS (3 archivos)
+------------------------------
+Upstream uso el mismo nombre o2n_romfs_mods_start para sus packs.
+El nuestro se renombro o2n_romfs_mods_folders_start y se llama
+despues de los packs: si un archivo esta en pack y en carpeta,
+gana la carpeta. Los archivos carpeta se colocan tras los de los
+packs (g_image_virt) y las palabras de tabla de los packs se
+pliegan en nuestras tablas, con log "mods: N upstream pack file(s)
+folded...". Sin packs ni carpetas, comportamiento = prueba130.
+
+COMPILADO EN BANCO
+------------------
+Base prueba130 (21ca82e) + delta nuestro. devkitA64 en banco.
+Telltale: OOT-GONDOG74 v1.8 base prueba130 mods romfs + rsizetable
+justa + ini compartidos + multiplayer UDP
+exefs/main md5 3b5246b1009765feac6d860ef861c644
+main.npdm md5 b18598803fb376e7c71d2559fc1a9117 (igual que v1.0-clean)
+Test host: tests/test_rstb_mods.py OK.
+NSP por GitHub Actions -> Run workflow manual, como siempre.
+Sin keys ni archivos del juego en el repo; sin workflow nuevo.
+
+GATE HARDWARE
+-------------
+1. Regenerar shaders rapidos para la 130 antes de medir FPS.
+2. Instalar NSP v1.8 sin tocar ini ni mods. Log: telltale v1.8,
+   "ini compartidos:", lineas mods: de tus carpetas.
+3. Saria + tres tunicas entran sin tardar; Razor Sword sigue.
+4. Dock y mano: FPS y temperatura con relojes de la 130; si no los
+   quieres, borra las tres claves de game.ini y confirma en log.
+5. Bridge: receptor Android v0.2, paquetes ~10/s, continuidad al
+   cambiar de escena, cierre sin negro.
+Rollback: reinstalar NSP v1.7 (prueba100); mods e ini no se tocan.

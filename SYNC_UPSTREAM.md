@@ -3,7 +3,7 @@
 Upstream: https://github.com/sthifen/Oot-GonDog (mejoras de rendimiento constantes).
 Nuestro fork añade sobre esa base: **mods romfs** (`mods/<nombre>/romfs/`, v1.2)
 y **multiplayer UDP mínimo** (posición Link, v1.3). La base validada en hardware
-fue prueba74; v1.4-sync actualiza la base a **prueba100** (`202297f`).
+fue prueba74; v1.8 actualiza la base a **prueba130** (`21ca82e`, GonDog 1.2.0).
 
 ## Qué tocamos nosotros (todo el delta)
 
@@ -12,8 +12,15 @@ fue prueba74; v1.4-sync actualiza la base a **prueba100** (`202297f`).
 - `src/game/main.c` — telltale + arranque mp
 - `src/runtime/boot.c` — tick mp en el supervisor
 
-Si upstream no toca esos 7 archivos, el merge es limpio. En prueba74→prueba100
-solo `boot.c` se solapó y el parche aplicó sin conflicto.
+Delta completo v1.7/v1.8 además: `include/o2n/rstb.h`, `src/common/rstb.c`,
+`third_party/zstd/`, `tests/rstb_mods.c`, `tests/test_rstb_mods.py`, `app/Makefile`.
+En prueba100→prueba130 upstream añadió su propio sistema de mods .pack con el
+mismo nombre `o2n_romfs_mods_start`: el nuestro se renombró
+`o2n_romfs_mods_folders_start`, se llama después de los packs, el cursor de
+archivos carpeta va tras `g_image_virt` y las palabras de tabla de los packs
+se pliegan en nuestras tablas (carpeta gana sobre pack en el mismo archivo).
+También `image_find_entry` de upstream colisionaba con el nuestro: renombrado
+`mods_find_entry`.
 
 ## Chequear novedades
 
